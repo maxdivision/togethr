@@ -3,7 +3,14 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassCard, Micro } from '../components/primitives';
 import { ensurePush, scheduledCount, type PushState } from '../lib/push';
-import { getEveningCheck, sendTestReminder, setEveningCheck, syncReminders } from '../lib/reminders';
+import {
+  getEveningCheck,
+  getExactTiming,
+  sendTestReminder,
+  setEveningCheck,
+  setExactTiming,
+  syncReminders,
+} from '../lib/reminders';
 import type { Backend, Habit, PushReport } from '../domain/models';
 import { alpha, colors, fonts } from '../theme/tokens';
 
@@ -37,6 +44,7 @@ export function NotificationsScreen({
   const [saved, setSaved] = useState<'unknown' | 'yes' | 'no'>('unknown');
   const [scheduled, setScheduled] = useState(0);
   const [evening, setEvening] = useState<string | null>(null);
+  const [exact, setExact] = useState(false);
   const [report, setReport] = useState<PushReport | null>(backend.lastPushReport());
   const [busy, setBusy] = useState(false);
   const [testSent, setTestSent] = useState(false);
@@ -56,6 +64,7 @@ export function NotificationsScreen({
       } else setSaved('no');
       setScheduled(await scheduledCount());
       setEvening(await getEveningCheck());
+      setExact(await getExactTiming());
       setReport(backend.lastPushReport());
       setBusy(false);
     },
@@ -65,6 +74,12 @@ export function NotificationsScreen({
   useEffect(() => {
     void refresh(false);
   }, [refresh]);
+
+  const changeExact = async (on: boolean) => {
+    await setExactTiming(on);
+    setExact(on);
+    setScheduled(await syncReminders(habits, myUid, partnerUid));
+  };
 
   const changeEvening = async (time: string | null) => {
     await setEveningCheck(time);
@@ -101,6 +116,25 @@ export function NotificationsScreen({
           </Text>
           <Row label="Permission" value={permissionLabel(push)} ok={push?.permission === 'granted'} />
           <Row label="Scheduled" value={String(scheduled)} ok={scheduled > 0} />
+
+          <View style={styles.toggleRow}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.toggleTitle}>Exact timing</Text>
+              <Text style={styles.toggleNote}>
+                Android delays reminders to save battery. This makes them arrive on the minute, and puts an
+                alarm icon in the status bar until each one fires.
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => changeExact(!exact)}
+              style={[styles.switch, exact && styles.switchOn]}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: exact }}
+              accessibilityLabel="Exact timing"
+            >
+              <View style={[styles.knob, exact && styles.knobOn]} />
+            </Pressable>
+          </View>
 
           <Pressable
             onPress={async () => {
@@ -225,6 +259,29 @@ const styles = StyleSheet.create({
   actionText: { fontFamily: fonts.sansMedium, fontSize: 10.5, letterSpacing: 2.2, textTransform: 'uppercase', color: colors.text },
   note: { marginTop: 10, fontFamily: fonts.sans, fontSize: 12, color: colors.textFaint, textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 14,
+    marginTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairlineSoft,
+  },
+  toggleTitle: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.text },
+  toggleNote: { marginTop: 4, fontFamily: fonts.sans, fontSize: 11.5, lineHeight: 17, color: colors.textFaint },
+  switch: {
+    width: 48,
+    height: 28,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.glass,
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  switchOn: { borderColor: alpha(colors.gold, 0.6), backgroundColor: alpha(colors.gold, 0.14) },
+  knob: { width: 20, height: 20, borderRadius: 999, backgroundColor: colors.textFaint },
+  knobOn: { backgroundColor: colors.gold, alignSelf: 'flex-end' },
   chip: {
     borderWidth: 1,
     borderColor: colors.hairline,

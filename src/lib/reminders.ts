@@ -13,6 +13,7 @@ import { CHANNEL_REMINDER, ensureChannels } from './push';
  */
 
 const EVENING_KEY = 'togethr.eveningCheck.v1';
+const EXACT_KEY = 'togethr.exactTiming.v1';
 /** Android stops being generous past a few dozen alarms; a plan never needs more. */
 const MAX_SCHEDULED = 60;
 
@@ -42,6 +43,10 @@ function body(h: Habit): string {
 export async function syncReminders(habits: Habit[], myUid: string, partnerUid: string): Promise<number> {
   if (Platform.OS === 'web') return 0;
   await ensureChannels();
+  // 'bestEffort' is Android's default and it lets the system defer a reminder for battery saving,
+  // which is exactly how "notifications do not arrive" starts. 'alarmClock' is never deferred but
+  // needs the exact-alarm permission, so it stays the person's choice.
+  const delivery: Notifications.NotificationDelivery = (await getExactTiming()) ? 'alarmClock' : 'bestEffort';
 
   try {
     const existing = await Notifications.getAllScheduledNotificationsAsync();
@@ -66,13 +71,20 @@ export async function syncReminders(habits: Habit[], myUid: string, partnerUid: 
         if (made >= MAX_SCHEDULED) break;
         const trigger: Notifications.NotificationTriggerInput =
           day === null
-            ? { type: SchedulableTriggerInputTypes.DAILY, hour: at.hour, minute: at.minute, channelId: CHANNEL_REMINDER }
+            ? {
+                type: SchedulableTriggerInputTypes.DAILY,
+                hour: at.hour,
+                minute: at.minute,
+                channelId: CHANNEL_REMINDER,
+                delivery,
+              }
             : {
                 type: SchedulableTriggerInputTypes.WEEKLY,
                 weekday: day + 1, // expo: 1 = Sunday
                 hour: at.hour,
                 minute: at.minute,
                 channelId: CHANNEL_REMINDER,
+                delivery,
               };
         try {
           await Notifications.scheduleNotificationAsync({
@@ -107,6 +119,7 @@ export async function syncReminders(habits: Habit[], myUid: string, partnerUid: 
             hour: at.hour,
             minute: at.minute,
             channelId: CHANNEL_REMINDER,
+            delivery,
           },
         });
         made++;
@@ -138,6 +151,27 @@ export async function getEveningCheck(): Promise<string | null> {
     return raw && parse(raw) ? raw : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Exact timing: schedules reminders as alarm-clock alarms, which Android never defers. Costs an
+ * alarm icon in the status bar until each one fires, so it is off until the person turns it on.
+ */
+export async function getExactTiming(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(EXACT_KEY)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function setExactTiming(on: boolean): Promise<void> {
+  try {
+    if (on) await AsyncStorage.setItem(EXACT_KEY, '1');
+    else await AsyncStorage.removeItem(EXACT_KEY);
+  } catch {
+    /* ignore */
   }
 }
 
