@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "459903727821",
+    "project_id": "togethr-6704e",
+    "storage_bucket": "togethr-6704e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:459903727821:android:371eeb97c37d10255e5184",
+        "android_client_info": {
+          "package_name": "com.togethr.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnyEfG8pNwCPgc2EBNzue_q_C9yFIUebU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
