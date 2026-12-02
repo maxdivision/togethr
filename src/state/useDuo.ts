@@ -5,6 +5,7 @@ import { PROMPTS } from '../data/content';
 import { syncReminders } from '../lib/reminders';
 import {
   appliesOn,
+  memberUids,
   requiredUids,
   MIN,
   SYNC_WINDOW_MIN,
@@ -43,7 +44,8 @@ function useToday(): string {
 export function useDuo(pair: PairState, backend: Backend) {
   const today = useToday();
   const { me, partner, habits, completions } = pair;
-  const uids = useMemo<[string, string]>(() => [me.uid, partner.uid], [me.uid, partner.uid]);
+  /** One uid while you wait for your partner, two once they join. */
+  const uids = useMemo(() => memberUids(pair), [pair]);
 
   const info = useMemo(() => computeStreak(today, habits, uids, completions), [today, habits, uids, completions]);
 
@@ -55,13 +57,16 @@ export function useDuo(pair: PairState, backend: Backend) {
     const theirs = new Map<string, number>();
     for (const h of due) {
       mine.set(h.id, progressOf(completions, h.id, me.uid, today));
-      theirs.set(h.id, progressOf(completions, h.id, partner.uid, today));
+      if (partner) theirs.set(h.id, progressOf(completions, h.id, partner.uid, today));
     }
     return { mine, theirs };
-  }, [completions, due, today, me.uid, partner.uid]);
+  }, [completions, due, today, me.uid, partner]);
 
   const mineDue = useMemo(() => due.filter((h) => requiredUids(h, uids).includes(me.uid)), [due, uids, me.uid]);
-  const theirsDue = useMemo(() => due.filter((h) => requiredUids(h, uids).includes(partner.uid)), [due, uids, partner.uid]);
+  const theirsDue = useMemo(
+    () => (partner ? due.filter((h) => requiredUids(h, uids).includes(partner.uid)) : []),
+    [due, uids, partner],
+  );
 
   const myCount = mineDue.filter((h) => (progress.mine.get(h.id) ?? 0) >= h.target).length;
   const partnerCount = theirsDue.filter((h) => (progress.theirs.get(h.id) ?? 0) >= h.target).length;
@@ -73,8 +78,8 @@ export function useDuo(pair: PairState, backend: Backend) {
 
   // Hand the plan's reminder times to the phone's own scheduler, so they arrive app-closed.
   useEffect(() => {
-    void syncReminders(habits, me.uid, partner.uid);
-  }, [habits, me.uid, partner.uid]);
+    void syncReminders(habits, me.uid, partner?.uid ?? '');
+  }, [habits, me.uid, partner]);
 
   // ---- transient UI --------------------------------------------------------------------------------
 
@@ -83,6 +88,8 @@ export function useDuo(pair: PairState, backend: Backend) {
   const [modals, setModals] = useState<Modal[]>([]);
   const [pulseFx, setPulseFx] = useState<PulseFx | null>(null);
   const [pulseCooling, setPulseCooling] = useState(false);
+  /** Set when a push could not be delivered, so the screen can say so and offer the fix. */
+  const [pushProblem, setPushProblem] = useState<string | null>(null);
 
   const seq = useRef(0);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -147,6 +154,7 @@ export function useDuo(pair: PairState, backend: Backend) {
   useEffect(() => {
     const before = prev.current;
     prev.current = pair;
+    if (!partner) return; // nothing arrives from a partner who has not joined yet
 
     // Pulses from the partner: only ones that arrive while the app is open (or very recently).
     for (const p of pair.pulses) {
@@ -251,14 +259,21 @@ export function useDuo(pair: PairState, backend: Backend) {
     [backend, flashToast, run],
   );
 
-  const sendPulse = useCallback(() => {
-    if (pulseCooling) return;
+  /**
+   * A pulse is only worth anything if it reaches the other phone, so we report what the push
+   * service actually said instead of animating and staying quiet.
+   */
+  const sendPulse = useCallback(async () => {
+    if (pulseCooling || !partner) return;
     feel.heartbeat();
     setPulseFx({ id: ++seq.current, tone: 'send' });
     setPulseCooling(true);
     later(() => setPulseCooling(false), PULSE_COOLDOWN_MS);
-    return run(() => backend.sendPulse());
-  }, [backend, later, pulseCooling, run]);
+    await run(() => backend.sendPulse());
+    const report = backend.lastPushReport();
+    if (report && !report.ok) setPushProblem(report.detail);
+    else flashToast(`Pulse sent to ${partner.name}`);
+  }, [backend, flashToast, later, partner, pulseCooling, run]);
 
   const answerBanner = useCallback(() => {
     setBanner(null);
@@ -288,7 +303,7 @@ export function useDuo(pair: PairState, backend: Backend) {
     myTotal: mineDue.length,
     partnerTotal: theirsDue.length,
     partnerOpen: partnerCount < theirsDue.length,
-    ui: { banner, toast, modals, pulseFx, pulseCooling },
+    ui: { banner, toast, modals, pulseFx, pulseCooling, pushProblem, clearPushProblem: () => setPushProblem(null) },
     actions: { step, undo, sendPulse, answerBanner, addHabit, updateHabit, removeHabit, leave, dismissModal },
   };
 }

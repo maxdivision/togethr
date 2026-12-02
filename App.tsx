@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createBackend } from './src/backend';
 import { DashboardScreen } from './src/screens/DashboardScreen';
-import { MessageScreen, PairingScreen, WaitingScreen } from './src/screens/SetupScreens';
+import { MessageScreen, PairingScreen } from './src/screens/SetupScreens';
 import { ensurePush } from './src/lib/push';
 import { clearReminders } from './src/lib/reminders';
 import { pushToWidget } from './src/widget/sync';
@@ -18,15 +18,17 @@ function Root() {
   const session = useSession(backend, retry);
   const paired = session.kind === 'paired';
 
-  // Ask for notification permission once paired, then keep handing this phone's token to the
-  // partner's side: on every foreground, because a token can be replaced after an app update.
+  // Ask for notification permission as soon as the app opens, not after pairing: reminders are
+  // this app's own, they work with no partner at all, and Android shows the prompt only on request.
+  // Then keep handing this phone's token to the partner's side on every foreground, because a
+  // token can be replaced after an app update.
   useEffect(() => {
-    if (!backend || !paired) return;
+    if (!backend) return;
     let alive = true;
     const register = () => {
       ensurePush()
         .then((state) => {
-          if (alive && state.token) return backend.setPushToken(state.token);
+          if (alive && state.token && paired) return backend.setPushToken(state.token);
         })
         .catch(() => {});
     };
@@ -69,8 +71,6 @@ function Root() {
       );
     case 'unpaired':
       return <PairingScreen backend={backend} />;
-    case 'waiting':
-      return <WaitingScreen code={session.code} name={session.me.name} onCancel={() => backend.leavePair()} />;
     case 'paired':
       return <DashboardScreen pair={session.pair} backend={backend} />;
   }

@@ -44,7 +44,7 @@ export function isDone(completions: Completion[], habit: Habit, uid: string, dat
 export function computeStreak(
   today: string,
   habits: Habit[],
-  uids: [string, string],
+  uids: string[],
   completions: Completion[],
 ): StreakInfo {
   const byDay = new Map<string, Completion[]>();

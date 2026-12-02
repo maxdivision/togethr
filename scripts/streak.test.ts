@@ -3,9 +3,11 @@ import { addDays, computeStreak, isoDate, isDone, progressOf } from '../src/doma
 import {
   appliesOn,
   daysLabel,
+  defaultReminders,
   normalizeHabit,
   planLine,
   requiredUids,
+  spreadTimes,
   type Completion,
   type Habit,
   type HabitDraft,
@@ -198,6 +200,60 @@ test('the plan line reads the way a person would say it', () => {
   assert.equal(planLine(h), '5 × glass of water · Mon–Fri · 08:00, 12:00');
   assert.equal(daysLabel([0, 1, 2, 3, 4, 5, 6]), '');
   assert.equal(daysLabel([0, 6]), 'Weekend');
+});
+
+// ---- before the partner joins -----------------------------------------------------------------
+
+test('alone in the pair, your own days still count', () => {
+  const h = habit('water', '2026-11-01');
+  const c = [1, 2].flatMap((n) => [step('water', A, addDays(today, -n))]);
+  const r = computeStreak(today, [h], [A], c);
+  assert.equal(r.streak, 2);
+  assert.deepEqual(requiredUids(h, [A]), [A]);
+});
+
+test('a day you closed alone stays closed once your partner joins', () => {
+  // The partner joined today, so yesterday was only ever yours to close.
+  const h = habit('water', '2026-11-01');
+  const yesterday = addDays(today, -1);
+  assert.equal(computeStreak(yesterday, [h], [A], [step('water', A, yesterday)]).todayComplete, true);
+  // From today on, both are required.
+  assert.equal(computeStreak(today, [h], [A, B], [step('water', A, today)]).todayComplete, false);
+});
+
+test('an empty uid is never a member', () => {
+  assert.deepEqual(requiredUids(habit('h1'), [A, '']), [A]);
+  assert.deepEqual(requiredUids(habit('h1'), [A, A]), [A]);
+});
+
+// ---- default reminder times ---------------------------------------------------------------------
+
+test('a new counted habit gets one reminder per step, spread through the day', () => {
+  assert.deepEqual(defaultReminders('count', 4), ['08:00', '12:45', '17:15', '22:00']);
+  assert.deepEqual(defaultReminders('check', 1), ['09:00']);
+  assert.equal(spreadTimes(1).length, 1);
+  assert.equal(spreadTimes(5).length, 5);
+});
+
+test('spread times are valid, ordered and inside waking hours', () => {
+  for (const n of [2, 3, 4, 5, 6]) {
+    const times = spreadTimes(n);
+    assert.equal(times.length, n);
+    times.forEach((t) => assert.ok(/^([01]\d|2[0-3]):[0-5]\d$/.test(t), `bad time ${t}`));
+    assert.deepEqual([...times].sort(), times);
+    assert.ok(times[0] >= '08:00' && times[times.length - 1] <= '22:00');
+  }
+});
+
+test('a habit built with defaults is never silent', () => {
+  const h = normalizeHabit({
+    id: 'h1',
+    title: 'Water',
+    kind: 'count',
+    target: 4,
+    reminders: defaultReminders('count', 4),
+  });
+  assert.equal(h.reminders.length, 4);
 });
 
 console.log(`\n${passed} passed`);

@@ -45,7 +45,8 @@ export function HabitRow({
   const theirDone = theirsRequired && theirs >= habit.target;
   const bothDone = (!mineRequired || myDone) && (!theirsRequired || theirDone);
   const shimmer = (myDone ? 1 : 0) + (theirDone ? 1 : 0);
-  const sub = habit.detail || planLine(habit);
+  // One line only, so the reminder times stay in the editor rather than being cut off here.
+  const sub = habit.detail || planLine(habit, { times: false });
 
   return (
     <View style={[styles.row, !last && styles.divider]}>

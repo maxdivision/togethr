@@ -48,6 +48,9 @@ export type HabitDraft = {
 };
 
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+/** Reminders are spread between these hours, which is what "4 times a day" means in practice. */
+export const DAY_START_HOUR = 8;
+export const DAY_END_HOUR = 22;
 export const MAX_TARGET = 20;
 export const MAX_REMINDERS = 6;
 
@@ -84,14 +87,43 @@ export const isWeekday = (n: unknown): n is number => Number.isInteger(n) && (n 
 
 export const isTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
-/** "5 × glass of water · Mon–Fri · 08:00, 12:00" — the one line under a habit's name. */
-export function planLine(h: Habit): string {
+const hhmm = (mins: number) => {
+  const v = ((Math.round(mins / 15) * 15) % 1440 + 1440) % 1440;
+  return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
+};
+
+/**
+ * `n` reminder times spread through the waking day. One step gets a single morning time; several
+ * get evenly spaced ones, so "4 glasses of water" arrives as four nudges rather than none.
+ */
+export function spreadTimes(n: number): string[] {
+  const count = clampInt(n, 1, MAX_REMINDERS);
+  if (count === 1) return ['09:00'];
+  const start = DAY_START_HOUR * 60;
+  const gap = (DAY_END_HOUR * 60 - start) / (count - 1);
+  return Array.from({ length: count }, (_, i) => hhmm(start + gap * i));
+}
+
+/**
+ * What a brand new habit should remind at. A habit with no reminder never speaks, and a habit app
+ * that stays silent reads as broken, so a new one starts with times the person can then change.
+ */
+export function defaultReminders(kind: HabitKind, target: number): string[] {
+  return kind === 'count' ? spreadTimes(target) : ['09:00'];
+}
+
+/**
+ * "5 × glass of water · Mon–Fri · 08:00, 12:00" — the line under a habit's name. The row on the
+ * dashboard has one line to spend, so it asks for the short form and leaves the times to the editor.
+ */
+export function planLine(h: Habit, opts: { times?: boolean } = { times: true }): string {
   const parts: string[] = [];
   if (h.kind === 'count') parts.push(h.unit ? `${h.target} × ${h.unit}` : `${h.target} × a day`);
   else if (h.unit) parts.push(h.unit);
   const d = daysLabel(h.days);
   if (d) parts.push(d);
-  if (h.reminders.length) parts.push(h.reminders.join(', '));
+  if (opts.times !== false && h.reminders.length) parts.push(h.reminders.join(', '));
+  if (parts.length === 0 && h.reminders.length) parts.push(h.reminders[0]);
   return parts.join(' · ');
 }
 
@@ -112,10 +144,14 @@ export function appliesOn(h: Habit, date: string): boolean {
   return h.days.includes(new Date(y, m - 1, d).getDay());
 }
 
-/** Which of the two of you must close this habit for the day to count. */
-export function requiredUids(h: Habit, uids: [string, string]): string[] {
-  if (h.scope === 'shared') return [...uids];
-  return uids.includes(h.ownerUid) ? [h.ownerUid] : [];
+/**
+ * Who must close this habit for the day to count. `uids` is whoever is in the pair: one person
+ * while you are still waiting for your partner, two once they join.
+ */
+export function requiredUids(h: Habit, uids: string[]): string[] {
+  const members = [...new Set(uids.filter(Boolean))];
+  if (h.scope === 'shared') return members;
+  return members.includes(h.ownerUid) ? [h.ownerUid] : [];
 }
 
 /** `uid` has done `habitId` on `date` (ISO, device-local) `count` times; `at` = last step, epoch ms. */
@@ -126,16 +162,24 @@ export type Pulse = { id: string; fromUid: string; toUid: string; sentAt: number
 export type PairState = {
   pairId: string;
   me: Member;
-  partner: Member;
+  /** Null until the partner enters the code. Everything still works while it is null. */
+  partner: Member | null;
+  /** The invite code, while there is still a seat to fill. */
+  code: string;
   habits: Habit[];
   completions: Completion[];
   pulses: Pulse[];
 };
 
+/** Everyone currently in the pair: you alone, or both of you. */
+export function memberUids(pair: PairState): string[] {
+  return pair.partner ? [pair.me.uid, pair.partner.uid] : [pair.me.uid];
+}
+
 export type Session =
   | { kind: 'loading' }
   | { kind: 'unpaired' }
-  | { kind: 'waiting'; code: string; me: Member }
+  /** Paired or not, the app works the same; `pair.partner` says which. */
   | { kind: 'paired'; pair: PairState }
   | { kind: 'error'; message: string };
 

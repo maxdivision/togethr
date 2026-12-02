@@ -66,11 +66,11 @@ export class DevBackend implements Backend {
     const member = (u: string): Member => ({ uid: u, name: p.names[u] ?? 'Partner', colorIndex: p.colors[u] ?? 0 });
     const me = member(this.uid);
     const other = p.members.find((m) => m !== this.uid);
-    if (!other) return { kind: 'waiting', code: p.code, me };
     const pair: PairState = {
       pairId,
       me,
-      partner: member(other),
+      partner: other ? member(other) : null,
+      code: other ? '' : p.code,
       habits: [...p.habits].map((h) => normalizeHabit(h)).sort((a, b) => a.order - b.order),
       completions: p.completions,
       pulses: [...p.pulses].sort((a, b) => b.sentAt - a.sentAt).slice(0, 10),

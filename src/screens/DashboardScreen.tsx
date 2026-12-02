@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { PulseRipple } from '../components/Atmosphere';
@@ -10,7 +10,16 @@ import { Backdrop, GlassCard, Micro, Reveal } from '../components/primitives';
 import { StreakEmblem } from '../components/StreakEmblem';
 import { SyncModal } from '../components/SyncModal';
 import { SUGGESTED_HABITS } from '../data/content';
-import { appliesOn, requiredUids, MAX_HABITS, type Backend, type Habit, type HabitDraft, type PairState } from '../domain/models';
+import {
+  appliesOn,
+  memberUids,
+  requiredUids,
+  MAX_HABITS,
+  type Backend,
+  type Habit,
+  type HabitDraft,
+  type PairState,
+} from '../domain/models';
 import { isoDate } from '../domain/streak';
 import { ensurePush } from '../lib/push';
 import { useDuo } from '../state/useDuo';
@@ -48,7 +57,8 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
   const d = useDuo(pair, backend);
   const { habits, me, partner } = pair;
   const myColor = me.colorIndex === 0 ? colors.terracotta : colors.sage;
-  const partnerColor = partner.colorIndex === 0 ? colors.terracotta : colors.sage;
+  const partnerColor = (partner ? partner.colorIndex : 1) === 0 ? colors.terracotta : colors.sage;
+  const partnerName = partner ? partner.name : 'your partner';
   const { ui, actions } = d;
   const [size, setSize] = useState({ w: 390, h: 844 });
   const [editing, setEditing] = useState(false);
@@ -61,7 +71,7 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
   }, [view.kind]);
 
   const today = isoDate();
-  const uids: [string, string] = [me.uid, partner.uid];
+  const uids = memberUids(pair);
   /** Not editing: today's plan. Editing: everything, so a Mon–Fri habit can be fixed on a Sunday. */
   const rows = editing ? habits : d.due;
   const canAdd = habits.length < MAX_HABITS;
@@ -71,7 +81,7 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
       <HabitEditor
         habit={view.habit}
         myUid={me.uid}
-        partnerName={partner.name}
+        partnerName={partnerName}
         notificationsOff={notifyOff}
         onOpenNotifications={() => setView({ kind: 'notifications' })}
         onSave={(draft: HabitDraft) => {
@@ -101,14 +111,16 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
         backend={backend}
         habits={habits}
         myUid={me.uid}
-        partnerUid={partner.uid}
-        partnerName={partner.name}
+        partnerUid={partner?.uid ?? ''}
+        partnerName={partnerName}
         onClose={() => setView({ kind: 'board' })}
         onDisconnect={() =>
           confirm(
-            `Disconnect from ${partner.name}?`,
-            'You will leave this shared streak and cannot rejoin without a new code.',
-            'Disconnect',
+            partner ? `Disconnect from ${partner.name}?` : 'Start over?',
+            partner
+              ? 'You will leave this shared streak and cannot rejoin without a new code.'
+              : 'This clears your code and your habits, and gives you a new code.',
+            partner ? 'Disconnect' : 'Start over',
             () => actions.leave(),
           )
         }
@@ -123,13 +135,17 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
       ? 'Pick your first habit to begin'
       : d.due.length === 0
         ? 'Nothing due today. Rest.'
-        : d.info.todayComplete
-          ? 'Day secured. See you tomorrow.'
-          : myLeft === 0
-            ? `You’re done. Waiting for ${partner.name}.`
-            : theirLeft === 0
-              ? `${partner.name} is done. Your turn.`
-              : `${myLeft} left for you · ${theirLeft} left for ${partner.name}`;
+        : !partner
+          ? myLeft === 0
+            ? 'Your day is closed. Your partner joins with the code above.'
+            : `${myLeft} left for you today`
+          : d.info.todayComplete
+            ? 'Day secured. See you tomorrow.'
+            : myLeft === 0
+              ? `You’re done. Waiting for ${partner.name}.`
+              : theirLeft === 0
+                ? `${partner.name} is done. Your turn.`
+                : `${myLeft} left for you · ${theirLeft} left for ${partner.name}`;
 
   const modal = ui.modals[0];
   const now = new Date();
@@ -168,6 +184,33 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
           <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
         </Reveal>
 
+        {!partner ? (
+          <Reveal delay={200} style={{ marginTop: 20 }}>
+            <GlassCard style={styles.invite}>
+              <Micro>Your code</Micro>
+              <Text
+                style={styles.inviteCode}
+                accessibilityLabel={`Your code is ${pair.code.split('').join(' ')}`}
+              >
+                {pair.code ? `${pair.code.slice(0, 3)} ${pair.code.slice(3)}` : '— — —'}
+              </Text>
+              <Text style={styles.inviteText}>
+                Your partner installs Togethr, taps “I have a partner’s code” and enters this. Until then
+                everything here is yours alone: set your habits, your reminders work, and your days already count.
+              </Text>
+              <Pressable
+                onPress={() =>
+                  Share.share({ message: `Join me on Togethr. Our code: ${pair.code}` }).catch(() => {})
+                }
+                style={styles.inviteBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.inviteBtnText}>Share code</Text>
+              </Pressable>
+            </GlassCard>
+          </Reveal>
+        ) : null}
+
         <Reveal delay={260} style={{ marginTop: 22 }}>
           <GlassCard>
             <View style={styles.cols}>
@@ -177,9 +220,15 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
                 <Micro color={myColor} style={styles.count}>{d.myCount}/{d.myTotal}</Micro>
               </View>
               <View style={[styles.colHead, { justifyContent: 'flex-end' }]}>
-                <Micro color={partnerColor} style={styles.count}>{d.partnerCount}/{d.partnerTotal}</Micro>
-                <Micro color={colors.text}>{partner.name}</Micro>
-                <View style={[styles.dot, { backgroundColor: partnerColor }]} />
+                {partner ? (
+                  <>
+                    <Micro color={partnerColor} style={styles.count}>{d.partnerCount}/{d.partnerTotal}</Micro>
+                    <Micro color={colors.text}>{partner.name}</Micro>
+                  </>
+                ) : (
+                  <Micro>Waiting</Micro>
+                )}
+                <View style={[styles.dot, { backgroundColor: partner ? partnerColor : colors.hairline }]} />
               </View>
             </View>
             <View style={styles.headRule} />
@@ -195,10 +244,10 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
                     mine={d.progress.mine.get(h.id) ?? 0}
                     theirs={d.progress.theirs.get(h.id) ?? 0}
                     mineRequired={who.includes(me.uid) && !resting}
-                    theirsRequired={who.includes(partner.uid) && !resting}
+                    theirsRequired={!!partner && who.includes(partner.uid) && !resting}
                     myColor={myColor}
                     partnerColor={partnerColor}
-                    partnerName={partner.name}
+                    partnerName={partnerName}
                     last={i === rows.length - 1 && !canAdd && !editing}
                     editing={editing}
                     onStep={() => actions.step(h)}
@@ -211,7 +260,9 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
 
             {habits.length === 0 && (
               <View style={styles.starter}>
-                <Text style={styles.starterText}>Tap one to start, then set its plan. {partner.name} sees it too.</Text>
+                <Text style={styles.starterText}>
+                  Tap one to start, then set its plan. {partner ? `${partner.name} sees it too.` : 'Your partner sees it when they join.'}
+                </Text>
                 <View style={styles.chips}>
                   {SUGGESTED_HABITS.map((n) => (
                     <Pressable
@@ -252,20 +303,37 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
           <Text style={styles.hint}>Press and hold your ring for a second. Hold a full one to reopen it.</Text>
         )}
 
-        <Reveal delay={400} style={{ marginTop: 18 }}>
-          {d.partnerOpen ? (
+        {ui.pushProblem ? (
+          <Pressable
+            onPress={() => {
+              ui.clearPushProblem();
+              setView({ kind: 'notifications' });
+            }}
+            style={styles.problem}
+            accessibilityRole="button"
+          >
+            <Text style={styles.problemTitle}>That nudge did not reach {partnerName}</Text>
+            <Text style={styles.problemText}>{ui.pushProblem}</Text>
+            <Text style={styles.problemLink}>Open Notifications</Text>
+          </Pressable>
+        ) : null}
+
+        {partner && d.partnerOpen ? (
+          <Reveal delay={400} style={{ marginTop: 18 }}>
             <Pressable
               onPress={() => actions.sendPulse()}
               disabled={ui.pulseCooling}
               style={({ pressed }) => [styles.pulse, pressed && { backgroundColor: alpha(colors.terracotta, 0.12) }, ui.pulseCooling && { opacity: 0.5 }]}
               accessibilityRole="button"
-              accessibilityLabel={`Send a pulse to ${partner.name}`}
+              accessibilityLabel={`Nudge ${partner.name}: send a notification to their phone`}
             >
               <HeartbeatGlyph color={colors.terracotta} />
               <Text style={styles.pulseText}>{ui.pulseCooling ? 'Pulse sent' : `Nudge ${partner.name}`}</Text>
             </Pressable>
-          ) : null}
-        </Reveal>
+            <Text style={styles.pulseNote}>Sends a notification to {partner.name}&apos;s phone.</Text>
+          </Reveal>
+        ) : null}
+
       </ScrollView>
 
       <PulseRipple fx={ui.pulseFx} width={size.w} height={size.h} />
@@ -300,4 +368,39 @@ const styles = StyleSheet.create({
   hint: { marginTop: 14, textAlign: 'center', fontFamily: fonts.sans, fontSize: 12, color: colors.textFaint },
   pulse: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, height: 54, borderRadius: 999, borderWidth: 1, borderColor: alpha(colors.terracotta, 0.35), backgroundColor: alpha(colors.terracotta, 0.05) },
   pulseText: { fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: colors.text },
+  pulseNote: { marginTop: 8, textAlign: 'center', fontFamily: fonts.sans, fontSize: 11.5, color: colors.textFaint },
+  problem: {
+    marginTop: 18,
+    borderWidth: 1,
+    borderColor: alpha(colors.terracotta, 0.5),
+    backgroundColor: alpha(colors.terracotta, 0.09),
+    borderRadius: 14,
+    padding: 16,
+  },
+  problemTitle: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.text },
+  problemText: { marginTop: 6, fontFamily: fonts.sans, fontSize: 12, lineHeight: 18, color: colors.textMuted },
+  problemLink: { marginTop: 10, fontFamily: fonts.sansMedium, fontSize: 10.5, letterSpacing: 2, textTransform: 'uppercase', color: colors.gold },
+  invite: { padding: 20, alignItems: 'center' },
+  inviteCode: {
+    fontFamily: fonts.displayLight,
+    fontSize: 44,
+    letterSpacing: 6,
+    color: colors.gold,
+    marginTop: 10,
+    marginBottom: 4,
+    fontVariant: ['lining-nums'],
+  },
+  inviteText: { fontFamily: fonts.sans, fontSize: 12.5, lineHeight: 19, color: colors.textMuted, textAlign: 'center' },
+  inviteBtn: {
+    marginTop: 14,
+    height: 46,
+    paddingHorizontal: 26,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: alpha(colors.gold, 0.5),
+    backgroundColor: alpha(colors.gold, 0.08),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteBtnText: { fontFamily: fonts.sansMedium, fontSize: 10.5, letterSpacing: 2.4, textTransform: 'uppercase', color: colors.text },
 });

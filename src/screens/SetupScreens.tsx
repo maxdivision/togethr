@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View,
+  BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Backdrop, GlassCard, Micro } from '../components/primitives';
@@ -91,7 +91,7 @@ function CodeInput({
               styles.cell,
               focused && i === active && styles.cellActive,
               invalid && styles.cellInvalid,
-              i === 2 && { marginRight: 14 },
+              i === 2 && { marginRight: 10 },
             ]}
           >
             <Text style={styles.cellText}>{c}</Text>
@@ -240,40 +240,6 @@ export function PairingScreen({ backend }: { backend: Backend }) {
   );
 }
 
-export function WaitingScreen({ code, name, onCancel }: { code: string; name: string; onCancel: () => void }) {
-  const pretty = `${code.slice(0, 3)} ${code.slice(3)}`;
-  const [pulse, setPulse] = useState(0.55);
-  useEffect(() => {
-    const id = setInterval(() => setPulse((p) => (p > 0.9 ? 0.55 : p + 0.07)), 90);
-    return () => clearInterval(id);
-  }, []);
-
-  const share = async () => {
-    try {
-      await Share.share({ message: `Join me on Togethr. Our code: ${pretty}` });
-    } catch {
-      /* dismissed */
-    }
-  };
-
-  return (
-    <Shell>
-      <GlassCard style={styles.card}>
-        <Micro>Welcome, {name}</Micro>
-        <Text style={styles.h}>Send this code to your partner</Text>
-        <Text style={styles.bigCode} accessibilityLabel={`Code ${code.split('').join(' ')}`}>{pretty}</Text>
-        <Button label="Share code" onPress={share} />
-        <View style={styles.waitRow}>
-          <View style={[styles.waitDot, { opacity: pulse }]} />
-          <Text style={styles.waitText}>Waiting for your partner to join…</Text>
-        </View>
-        <Text style={styles.p}>They open Togethr, tap “I have a partner’s code”, and enter it. This screen continues on its own.</Text>
-        <Button label="Cancel" ghost onPress={onCancel} />
-      </GlassCard>
-    </Shell>
-  );
-}
-
 const styles = StyleSheet.create({
   root: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: colors.bg, overflow: 'hidden' },
   wordmark: { fontFamily: fonts.display, fontSize: 30, letterSpacing: 8, color: colors.text, textAlign: 'center' },
@@ -287,22 +253,17 @@ const styles = StyleSheet.create({
     marginTop: 8, marginBottom: 20, height: 52, borderRadius: 14, borderWidth: 1, borderColor: colors.hairline,
     backgroundColor: colors.glass, paddingHorizontal: 16, color: colors.text, fontFamily: fonts.sans, fontSize: 16,
   },
-  cells: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  // Six fixed 40px cells plus gaps came to 294px, which does not fit the card on a 360dp phone and
+  // was clipped on both sides. They now share the available width instead.
+  cells: { flexDirection: 'row', justifyContent: 'center', gap: 6, width: '100%' },
   cell: {
-    width: 40, height: 56, borderRadius: 12, borderWidth: 1, borderColor: colors.hairline,
-    backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center',
+    flex: 1, maxWidth: 46, minWidth: 0, aspectRatio: 0.72, borderRadius: 12, borderWidth: 1,
+    borderColor: colors.hairline, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center',
   },
   cellActive: { borderColor: alpha(colors.gold, 0.8), backgroundColor: alpha(colors.gold, 0.06) },
   cellInvalid: { borderColor: alpha(colors.terracotta, 0.8) },
-  cellText: { fontFamily: fonts.displayLight, fontSize: 28, color: colors.text, fontVariant: ['lining-nums'] },
+  cellText: { fontFamily: fonts.displayLight, fontSize: 26, color: colors.text, fontVariant: ['lining-nums'] },
   codeHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.015, color: 'transparent' },
-  bigCode: {
-    fontFamily: fonts.displayLight, fontSize: 52, letterSpacing: 6, color: colors.gold, textAlign: 'center',
-    marginVertical: 14, fontVariant: ['lining-nums'],
-  },
-  waitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginVertical: 22 },
-  waitDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.gold },
-  waitText: { fontFamily: fonts.sans, fontSize: 12.5, color: colors.textMuted },
   btn: {
     height: 52, borderRadius: 999, alignItems: 'center', justifyContent: 'center', marginTop: 8,
     borderWidth: 1, borderColor: alpha(colors.gold, 0.5), backgroundColor: alpha(colors.gold, 0.08),

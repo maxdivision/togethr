@@ -1,4 +1,4 @@
-import { appliesOn, requiredUids, type HabitKind, type PairState } from './models';
+import { appliesOn, memberUids, requiredUids, type HabitKind, type PairState } from './models';
 import { computeStreak, progressOf } from './streak';
 
 /** One habit as the home-screen widget needs it: who owes it, and how far each of you got. */
@@ -21,9 +21,12 @@ export type Snapshot = {
   date: string;
   streak: number;
   myName: string;
-  partnerName: string;
+  /** Null while you are still waiting for your partner. */
+  partnerName: string | null;
   myColor: string;
   partnerColor: string;
+  /** The invite code to pass on, while a seat is still free. */
+  code: string;
   /** Habits that apply today. */
   total: number;
   myTotal: number;
@@ -42,8 +45,8 @@ const colorOf = (i: 0 | 1) => (i === 0 ? TERRACOTTA : SAGE);
 
 export function buildSnapshot(pair: PairState, today: string): Snapshot {
   const { me, partner, habits, completions } = pair;
-  const info = computeStreak(today, habits, [me.uid, partner.uid], completions);
-  const uids: [string, string] = [me.uid, partner.uid];
+  const uids = memberUids(pair);
+  const info = computeStreak(today, habits, uids, completions);
 
   const due = habits.filter((h) => appliesOn(h, today));
   const rows: SnapHabit[] = due.map((h) => {
@@ -55,9 +58,9 @@ export function buildSnapshot(pair: PairState, today: string): Snapshot {
       target: h.target,
       unit: h.unit,
       mine: Math.min(h.target, progressOf(completions, h.id, me.uid, today)),
-      theirs: Math.min(h.target, progressOf(completions, h.id, partner.uid, today)),
+      theirs: partner ? Math.min(h.target, progressOf(completions, h.id, partner.uid, today)) : 0,
       mineRequired: who.includes(me.uid),
-      theirsRequired: who.includes(partner.uid),
+      theirsRequired: !!partner && who.includes(partner.uid),
     };
   });
 
@@ -68,9 +71,10 @@ export function buildSnapshot(pair: PairState, today: string): Snapshot {
     date: today,
     streak: info.streak,
     myName: me.name,
-    partnerName: partner.name,
+    partnerName: partner ? partner.name : null,
     myColor: colorOf(me.colorIndex),
-    partnerColor: colorOf(partner.colorIndex),
+    partnerColor: colorOf(partner ? partner.colorIndex : 1),
+    code: pair.code,
     total: rows.length,
     myTotal,
     partnerTotal,
@@ -83,6 +87,7 @@ export function buildSnapshot(pair: PairState, today: string): Snapshot {
 }
 
 export function snapshotStatus(s: Snapshot): string {
+  if (!s.partnerName) return s.code ? `Waiting for your partner · code ${s.code}` : 'Waiting for your partner';
   if (s.total === 0) return 'Nothing due today';
   const myLeft = s.myTotal - s.myDone;
   const theirLeft = s.partnerTotal - s.partnerDone;

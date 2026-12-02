@@ -4,7 +4,7 @@ import { SchedulableTriggerInputTypes } from 'expo-notifications';
 import { Platform } from 'react-native';
 import { appliesOn, requiredUids, type Habit } from '../domain/models';
 import { isoDate } from '../domain/streak';
-import { CHANNEL_REMINDER, ensureChannels } from './push';
+import { CHANNEL_REMINDER, ensureChannels, ensurePush } from './push';
 
 /**
  * Local reminders. These are handed to Android's own scheduler, so they arrive when the app is
@@ -184,9 +184,15 @@ export async function setEveningCheck(time: string | null): Promise<void> {
   }
 }
 
-/** Fires a notification in a few seconds, so a person can see for themselves that they work. */
-export async function sendTestReminder(): Promise<void> {
-  await ensureChannels();
+/**
+ * Fires a notification in a few seconds, so a person can see for themselves that they work.
+ * Asks for permission first: without it Android drops the notification and says nothing.
+ */
+export async function sendTestReminder(): Promise<{ ok: boolean; problem: string | null }> {
+  const state = await ensurePush();
+  if (state.supported && state.permission !== 'granted') {
+    return { ok: false, problem: state.error ?? 'Notifications are not allowed on this phone yet.' };
+  }
   await Notifications.scheduleNotificationAsync({
     content: {
       title: 'Togethr reminders work',
@@ -195,6 +201,7 @@ export async function sendTestReminder(): Promise<void> {
     },
     trigger: { type: SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 8, channelId: CHANNEL_REMINDER },
   });
+  return { ok: true, problem: null };
 }
 
 /** Habits that still apply today, for the dashboard's "left today" line. */

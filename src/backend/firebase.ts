@@ -391,7 +391,6 @@ function build(
 
   const me = member(uid);
   const partnerUid = members.find((m) => m !== uid);
-  if (!partnerUid) return { kind: 'waiting', code: pair.code ?? '', me };
 
   const habits: Habit[] = habitDocs
     .map((d) => normalizeHabit({ id: d.id, ...(d.data() as Partial<Habit>) }))
@@ -414,6 +413,15 @@ function build(
     return { id: d.id, fromUid: String(x.fromUid), toUid: String(x.toUid), sentAt: Number(x.sentAt ?? 0) };
   });
 
-  const state: PairState = { pairId, me, partner: member(partnerUid), habits, completions, pulses };
+  const state: PairState = {
+    pairId,
+    me,
+    partner: partnerUid ? member(partnerUid) : null,
+    // Only worth showing while there is still a seat to fill.
+    code: partnerUid ? '' : String(pair.code ?? ''),
+    habits,
+    completions,
+    pulses,
+  };
   return { kind: 'paired', pair: state };
 }

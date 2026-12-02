@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassCard, Micro } from '../components/primitives';
 import {
   ALL_DAYS,
+  defaultReminders,
+  spreadTimes,
   MAX_REMINDERS,
   MAX_TARGET,
   clampInt,
@@ -43,15 +45,6 @@ function toTime(mins: number): string {
   return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
 }
 
-/** N times spread between 08:00 and 22:00, which is what "5 glasses a day" really means. */
-function spread(n: number): string[] {
-  if (n <= 1) return ['09:00'];
-  const start = 8 * 60;
-  const end = 22 * 60;
-  const gap = (end - start) / (n - 1);
-  return Array.from({ length: n }, (_, i) => toTime(Math.round((start + gap * i) / 15) * 15));
-}
-
 export function HabitEditor({
   habit,
   myUid,
@@ -70,7 +63,11 @@ export function HabitEditor({
   const [target, setTarget] = useState(base.target);
   const [unit, setUnit] = useState(base.unit);
   const [days, setDays] = useState<number[]>(base.days);
-  const [reminders, setReminders] = useState<string[]>(base.reminders);
+  const [reminders, setReminders] = useState<string[]>(
+    habit ? base.reminders : defaultReminders(base.kind, base.target),
+  );
+  /** Once the person edits the times themselves, the target stops rewriting them. */
+  const [timesTouched, setTimesTouched] = useState(!!habit);
   const [scope, setScope] = useState<HabitScope>(base.scope);
   const [picked, setPicked] = useState<string | null>(null);
 
@@ -91,6 +88,12 @@ export function HabitEditor({
     [kind, target, unit, days, reminders],
   );
 
+  const changeTarget = (delta: number) => {
+    const next = clampInt(target + delta, 1, MAX_TARGET);
+    setTarget(next);
+    if (!timesTouched) setReminders(defaultReminders(kind, next));
+  };
+
   const toggleDay = (d: number) =>
     setDays((cur) => (cur.includes(d) ? (cur.length > 1 ? cur.filter((x) => x !== d) : cur) : [...cur, d].sort()));
 
@@ -107,16 +110,19 @@ export function HabitEditor({
     }
     setReminders((cur) => [...cur, t].sort());
     setPicked(t);
+    setTimesTouched(true);
   };
 
   const shift = (time: string, deltaMin: number) => {
     const next = toTime(toMinutes(time) + deltaMin);
     setReminders((cur) => [...cur.filter((t) => t !== time), next].filter(isTime).sort());
     setPicked(next);
+    setTimesTouched(true);
   };
 
   const removeReminder = (time: string) => {
     setReminders((cur) => cur.filter((t) => t !== time));
+    setTimesTouched(true);
     if (picked === time) setPicked(null);
   };
 
@@ -161,8 +167,22 @@ export function HabitEditor({
         <GlassCard style={styles.card}>
           <Micro>How often</Micro>
           <View style={styles.segment}>
-            <Seg label="Once a day" active={kind === 'check'} onPress={() => setKind('check')} />
-            <Seg label="Several times" active={kind === 'count'} onPress={() => setKind('count')} />
+            <Seg
+              label="Once a day"
+              active={kind === 'check'}
+              onPress={() => {
+                setKind('check');
+                if (!timesTouched) setReminders(defaultReminders('check', 1));
+              }}
+            />
+            <Seg
+              label="Several times"
+              active={kind === 'count'}
+              onPress={() => {
+                setKind('count');
+                if (!timesTouched) setReminders(defaultReminders('count', target));
+              }}
+            />
           </View>
 
           {kind === 'count' ? (
@@ -170,9 +190,9 @@ export function HabitEditor({
               <View style={styles.stepRow}>
                 <Micro>Times a day</Micro>
                 <View style={styles.stepper}>
-                  <Step label="−" onPress={() => setTarget((n) => clampInt(n - 1, 1, MAX_TARGET))} />
+                  <Step label="−" onPress={() => changeTarget(-1)} />
                   <Text style={styles.stepValue}>{target}</Text>
-                  <Step label="+" onPress={() => setTarget((n) => clampInt(n + 1, 1, MAX_TARGET))} />
+                  <Step label="+" onPress={() => changeTarget(1)} />
                 </View>
               </View>
 
@@ -267,6 +287,12 @@ export function HabitEditor({
             {reminders.length < MAX_REMINDERS ? <Chip label="+ Add" onPress={addReminder} /> : null}
           </View>
 
+          {reminders.length === 0 ? (
+            <Text style={styles.silent}>
+              No reminder: this habit will never notify you. Add a time, or keep it quiet on purpose.
+            </Text>
+          ) : null}
+
           {picked ? (
             <View style={styles.adjust}>
               <Step label="−1h" wide onPress={() => shift(picked, -60)} />
@@ -280,9 +306,9 @@ export function HabitEditor({
           {kind === 'count' && target > 1 ? (
             <Pressable
               onPress={() => {
-                const next = spread(Math.min(target, MAX_REMINDERS));
-                setReminders(next);
+                setReminders(spreadTimes(target));
                 setPicked(null);
+                setTimesTouched(true);
               }}
               style={styles.spread}
               accessibilityRole="button"
@@ -437,6 +463,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   spreadText: { fontFamily: fonts.sans, fontSize: 12, color: colors.text },
+  silent: { marginTop: 12, fontFamily: fonts.sans, fontSize: 11.5, lineHeight: 17, color: colors.terracotta },
   warn: {
     marginTop: 12,
     borderWidth: 1,

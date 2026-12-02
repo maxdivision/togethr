@@ -48,6 +48,7 @@ export function NotificationsScreen({
   const [report, setReport] = useState<PushReport | null>(backend.lastPushReport());
   const [busy, setBusy] = useState(false);
   const [testSent, setTestSent] = useState(false);
+  const [testProblem, setTestProblem] = useState<string | null>(null);
 
   const refresh = useCallback(
     async (ask: boolean) => {
@@ -138,8 +139,10 @@ export function NotificationsScreen({
 
           <Pressable
             onPress={async () => {
-              await sendTestReminder();
-              setTestSent(true);
+              const result = await sendTestReminder();
+              setTestSent(result.ok);
+              setTestProblem(result.problem);
+              if (!result.ok) await refresh(true);
               setScheduled(await scheduledCount());
             }}
             style={styles.action}
@@ -148,10 +151,17 @@ export function NotificationsScreen({
             <Text style={styles.actionText}>{testSent ? 'Sent · arrives in 8 seconds' : 'Send a test reminder'}</Text>
           </Pressable>
           {testSent ? <Text style={styles.note}>Close the app now. It should still arrive.</Text> : null}
+          {testProblem ? <Text style={styles.problem}>{testProblem}</Text> : null}
         </GlassCard>
 
         <GlassCard style={styles.card}>
-          <Micro>{partnerName}&apos;s actions reaching you</Micro>
+          <Micro>{partnerUid ? `${partnerName}'s actions reaching you` : 'Reaching you from your partner'}</Micro>
+          {!partnerUid ? (
+            <Text style={styles.lead}>
+              Nobody has joined with your code yet, so there is nothing to deliver. Your own reminders above work
+              regardless.
+            </Text>
+          ) : null}
           <Text style={styles.lead}>
             A nudge or a finished habit travels through Expo&apos;s push service to your phone. This part needs the
             Expo project to hold an FCM key.

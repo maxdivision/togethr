@@ -158,6 +158,30 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
     );
   }
 
+  if (!snap.partnerName) {
+    return (
+      <Shell>
+        <Streak snap={snap} accent={accent} big={layout !== 'small'} />
+        <FlexWidget style={{ width: 'match_parent' }}>
+          <PersonRow
+            name={snap.myName}
+            done={snap.myDone}
+            total={snap.myTotal}
+            color={snap.myColor}
+            rows={snap.habits}
+            who="mine"
+            compact={layout === 'small'}
+          />
+          <TextWidget
+            text={snap.code ? `Waiting for your partner · ${snap.code}` : 'Waiting for your partner'}
+            style={{ fontSize: 11, color: MUTED, marginTop: 8 }}
+            maxLines={1}
+          />
+        </FlexWidget>
+      </Shell>
+    );
+  }
+
   if (stale) {
     return (
       <Shell>
@@ -185,7 +209,7 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
             compact
           />
           <PersonRow
-            name={snap.partnerName}
+            name={snap.partnerName ?? ''}
             done={snap.partnerDone}
             total={snap.partnerTotal}
             color={snap.partnerColor}
@@ -260,7 +284,9 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
         <FlexWidget style={{ flex: 1 }}>
           <Streak snap={snap} accent={accent} big />
         </FlexWidget>
-        <NudgeButton label={snap.partnerDone < snap.partnerTotal ? `NUDGE ${snap.partnerName.toUpperCase()}` : 'SEND A PULSE'} />
+        <NudgeButton
+          label={snap.partnerDone < snap.partnerTotal ? `NUDGE ${(snap.partnerName ?? '').toUpperCase()}` : 'SEND A PULSE'}
+        />
       </FlexWidget>
 
       <FlexWidget style={{ width: 'match_parent' }}>
@@ -273,7 +299,7 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
           who="mine"
         />
         <PersonRow
-          name={snap.partnerName}
+          name={snap.partnerName ?? ''}
           done={snap.partnerDone}
           total={snap.partnerTotal}
           color={snap.partnerColor}
