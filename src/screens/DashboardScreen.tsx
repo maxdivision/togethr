@@ -318,7 +318,7 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
           </Pressable>
         ) : null}
 
-        {partner && d.partnerOpen ? (
+        {partner ? (
           <Reveal delay={400} style={{ marginTop: 18 }}>
             <Pressable
               onPress={() => actions.sendPulse()}
@@ -328,9 +328,11 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
               accessibilityLabel={`Nudge ${partner.name}: send a notification to their phone`}
             >
               <HeartbeatGlyph color={colors.terracotta} />
-              <Text style={styles.pulseText}>{ui.pulseCooling ? 'Pulse sent' : `Nudge ${partner.name}`}</Text>
+              <Text style={styles.pulseText}>
+                {ui.pulseCooling ? 'Nudge sent' : d.partnerOpen ? `Nudge ${partner.name}` : `Thinking of ${partner.name}`}
+              </Text>
             </Pressable>
-            <Text style={styles.pulseNote}>Sends a notification to {partner.name}&apos;s phone.</Text>
+            <Text style={styles.pulseNote}>Sends a notification to {partner.name}&apos;s phone right now.</Text>
           </Reveal>
         ) : null}
 
