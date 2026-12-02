@@ -9,6 +9,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  updateDoc,
   getDoc,
   getFirestore,
   limit,
@@ -225,8 +226,43 @@ export class FirebaseBackend implements Backend {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
     const ref = doc(this.pairRef(pairId), 'completions', `${date}_${habitId}_${uid}`);
-    if (done) await setDoc(ref, { habitId, uid, date, at: Date.now() });
-    else await deleteDoc(ref);
+    if (done) {
+      await setDoc(ref, { habitId, uid, date, at: Date.now() });
+      const habit = await getDoc(doc(this.pairRef(pairId), 'habits', habitId));
+      const title = String(habit.data()?.title ?? 'a habit');
+      void this.notifyPartner(pairId, uid, (name) => ({
+        title: `${name} finished ${title}`,
+        body: 'Your turn. Hold your ring.',
+      }));
+    } else await deleteDoc(ref);
+  }
+
+  async setPushToken(token: string): Promise<void> {
+    const uid = await this.uid();
+    const pairId = await this.pairIdOf(uid);
+    await updateDoc(this.pairRef(pairId), { [`tokens.${uid}`]: token });
+  }
+
+  /** Sends a push to the partner through Expo's push service. Never throws: a failed push must not break the action. */
+  private async notifyPartner(
+    pairId: string,
+    uid: string,
+    message: (myName: string) => { title: string; body: string },
+  ): Promise<void> {
+    try {
+      const data = (await getDoc(this.pairRef(pairId))).data();
+      const partnerUid = ((data?.members ?? []) as string[]).find((m) => m !== uid);
+      const token = partnerUid ? (data?.tokens?.[partnerUid] as string | undefined) : undefined;
+      if (!token) return;
+      const { title, body } = message(String(data?.names?.[uid] ?? 'Your partner'));
+      await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ to: token, title, body, sound: 'default', channelId: 'default', priority: 'high' }),
+      });
+    } catch {
+      /* best effort */
+    }
   }
 
   async sendPulse(): Promise<void> {
@@ -237,6 +273,7 @@ export class FirebaseBackend implements Backend {
     const toUid = members.find((m) => m !== uid);
     if (!toUid) throw new Error('No partner yet');
     await addDoc(collection(pair, 'pulses'), { fromUid: uid, toUid, sentAt: Date.now() });
+    void this.notifyPartner(pairId, uid, (name) => ({ title: `${name} is thinking of you`, body: 'A pulse, just for you.' }));
   }
 }
 

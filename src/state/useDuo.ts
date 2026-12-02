@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as feel from '../lib/haptics';
 import { PROMPTS } from '../data/content';
 import { MIN, SYNC_WINDOW_MIN, type Backend, type Completion, type Habit, type PairState } from '../domain/models';
+import { buildSnapshot } from '../domain/snapshot';
 import { computeStreak, isoDate } from '../domain/streak';
+import { pushToWidget } from '../widget/sync';
 import type { Banner, Modal, ModalInput, PulseFx, Toast } from './types';
 
 const SEEN_KEY = 'duo.seen.v1';
@@ -43,6 +45,11 @@ export function useDuo(pair: PairState, backend: Backend) {
     }
     return { mine, theirs };
   }, [completions, today, me.uid]);
+
+  // Keep the home-screen widget in step with what this screen shows.
+  useEffect(() => {
+    pushToWidget(buildSnapshot(pair, today));
+  }, [pair, today]);
 
   // ---- transient UI --------------------------------------------------------------------------------
 

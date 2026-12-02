@@ -150,6 +150,7 @@ export class DevBackend implements Backend {
       p.pulses.push({ id: 'pl_' + rid(), fromUid: this.uid, toUid: to, sentAt: Date.now() });
     });
   }
+  async setPushToken(_token: string) {}
   async leavePair() {
     this.mutate((w) => {
       const p = this.pairOf(w);

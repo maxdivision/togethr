@@ -46,4 +46,6 @@ export interface Backend {
   setCompleted(habitId: string, date: string, done: boolean): Promise<void>;
   sendPulse(): Promise<void>;
   leavePair(): Promise<void>;
+  /** Expo push token of this phone, so the partner's actions can reach it while the app is closed. */
+  setPushToken(token: string): Promise<void>;
 }
