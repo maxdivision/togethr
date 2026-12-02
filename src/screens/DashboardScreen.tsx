@@ -134,15 +134,15 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
     habits.length === 0
       ? 'Pick your first habit to begin'
       : d.due.length === 0
-        ? 'Nothing due today. Rest.'
+        ? 'Nothing due today'
         : !partner
           ? myLeft === 0
-            ? 'Your day is closed. Your partner joins with the code above.'
+            ? 'Your day is done'
             : `${myLeft} left for you today`
           : d.info.todayComplete
-            ? 'Day secured. See you tomorrow.'
+            ? 'Both done. See you tomorrow.'
             : myLeft === 0
-              ? `You’re done. Waiting for ${partner.name}.`
+              ? `You are done. Waiting for ${partner.name}.`
               : theirLeft === 0
                 ? `${partner.name} is done. Your turn.`
                 : `${myLeft} left for you · ${theirLeft} left for ${partner.name}`;
@@ -195,8 +195,8 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
                 {pair.code ? `${pair.code.slice(0, 3)} ${pair.code.slice(3)}` : '— — —'}
               </Text>
               <Text style={styles.inviteText}>
-                Your partner installs Togethr, taps “I have a partner’s code” and enters this. Until then
-                everything here is yours alone: set your habits, your reminders work, and your days already count.
+                They install Togethr, tap “Enter a code”, and type this. Until then it is just yours: your habits,
+                your reminders, your days.
               </Text>
               <Pressable
                 onPress={() =>
@@ -300,7 +300,7 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
         </Reveal>
 
         {firstTime && !editing && (
-          <Text style={styles.hint}>Press and hold your ring for a second. Hold a full one to reopen it.</Text>
+          <Text style={styles.hint}>Hold your ring for a second. Hold a full one to undo it.</Text>
         )}
 
         {ui.pushProblem ? (

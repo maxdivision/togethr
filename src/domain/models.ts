@@ -199,14 +199,17 @@ export interface Backend {
   setProgress(habitId: string, date: string, count: number): Promise<void>;
   sendPulse(): Promise<void>;
   leavePair(): Promise<void>;
-  /** Expo push token of this phone, so the partner's actions can reach it while the app is closed. */
-  setPushToken(token: string): Promise<void>;
+  /** This phone's FCM token, so the server can reach it while the app is closed. */
+  savePushTokens(tokens: { fcm: string | null }): Promise<void>;
   /** My own uid, once signed in. */
   myUid(): Promise<string>;
-  /** Result of the last push this phone sent, for the notification diagnostics screen. */
-  lastPushReport(): PushReport | null;
-  /** Whether each side has a push token stored, so the screen can say who cannot be reached. */
+  /**
+   * What the server reported about the last notification aimed at each phone. Delivery happens in a
+   * Cloud Function now, so this is the only honest source: the sending phone cannot observe it.
+   */
+  deliveryReports(): Promise<{ mine: PushReport | null; partner: PushReport | null }>;
+  /** Whether each side has a token stored, so the screen can say who cannot be reached. */
   pushStatus(): Promise<{ mine: boolean; partner: boolean }>;
-  /** Sends a real push to the partner and reports exactly what the push service answered. */
-  testPartnerPush(): Promise<PushReport>;
+  /** Asks the server to send a real notification to the partner's phone. */
+  testPartnerPush(): Promise<void>;
 }

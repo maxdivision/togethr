@@ -39,7 +39,6 @@ import {
   type PushReport,
   type Session,
 } from '../domain/models';
-import { CHANNEL_PARTNER, describe, sendExpoPush } from '../lib/push';
 
 /** Firestore layout (see firestore.rules):
  *  users/{uid}                              { pairId, pushToken }
@@ -83,7 +82,6 @@ function draftFields(draft: HabitDraft): DocumentData {
 export class FirebaseBackend implements Backend {
   private auth: Auth;
   private db: Firestore;
-  private report: PushReport | null = null;
 
   constructor() {
     this.auth = makeAuth();
@@ -97,10 +95,6 @@ export class FirebaseBackend implements Backend {
 
   myUid(): Promise<string> {
     return this.uid();
-  }
-
-  lastPushReport(): PushReport | null {
-    return this.report;
   }
 
   private userRef = (uid: string) => doc(this.db, 'users', uid);
@@ -289,49 +283,43 @@ export class FirebaseBackend implements Backend {
       await deleteDoc(ref);
       return;
     }
+    // The Cloud Function notices the finished habit and tells the partner; see functions/src.
     await setDoc(ref, { habitId, uid, date, at: Date.now(), count: n });
-
-    // Tell the partner only when the habit is actually finished, not on every sip.
-    const habitSnap = await getDoc(doc(pair, 'habits', habitId));
-    const habit = normalizeHabit({ id: habitId, ...(habitSnap.data() as Partial<Habit> | undefined) });
-    if (n < habit.target) return;
-    const title = habit.title || 'a habit';
-    void this.notifyPartner(pairId, uid, (name) => ({
-      title: `${name} finished ${title}`,
-      body: 'Your turn. Hold your ring.',
-      data: { kind: 'partner', habitId },
-    }));
   }
 
   // ---- push -----------------------------------------------------------------------------------
 
-  async setPushToken(token: string): Promise<void> {
+  async savePushTokens({ fcm }: { fcm: string | null }): Promise<void> {
+    if (!fcm) return;
     const uid = await this.uid();
     // Kept on the user document too, so a re-pair does not lose it.
-    await setDoc(this.userRef(uid), { pushToken: token }, { merge: true });
+    await setDoc(this.userRef(uid), { fcmToken: fcm }, { merge: true });
     const pairId = await this.pairIdOf(uid);
-    await updateDoc(this.pairRef(pairId), { [`tokens.${uid}`]: token });
+    await updateDoc(this.pairRef(pairId), { [`fcmTokens.${uid}`]: fcm });
   }
 
   async pushStatus(): Promise<{ mine: boolean; partner: boolean }> {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
     const data = (await getDoc(this.pairRef(pairId))).data();
-    const tokens = (data?.tokens ?? {}) as Record<string, string | undefined>;
+    const tokens = (data?.fcmTokens ?? {}) as Record<string, string | undefined>;
     const partnerUid = ((data?.members ?? []) as string[]).find((m) => m !== uid);
     return { mine: !!tokens[uid], partner: !!(partnerUid && tokens[partnerUid]) };
   }
 
-  /** The one button that answers "would a nudge actually reach them?" without guessing. */
-  async testPartnerPush(): Promise<PushReport> {
+  /** Written by the Cloud Function after every send, so the app can show what really happened. */
+  async deliveryReports(): Promise<{ mine: PushReport | null; partner: PushReport | null }> {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
-    await this.notifyPartner(pairId, uid, (name) => ({
-      title: `Test from ${name}`,
-      body: 'If you can read this, nudges work.',
-      data: { kind: 'test' },
-    }));
-    return this.report ?? { at: Date.now(), ok: false, detail: 'No result from the push service.' };
+    const data = (await getDoc(this.pairRef(pairId))).data();
+    const all = (data?.deliveries ?? {}) as Record<string, PushReport | undefined>;
+    const partnerUid = ((data?.members ?? []) as string[]).find((m) => m !== uid);
+    return { mine: all[uid] ?? null, partner: (partnerUid ? all[partnerUid] : null) ?? null };
+  }
+
+  /** The one button that answers "would a nudge actually reach them?" without guessing. */
+  async testPartnerPush(): Promise<void> {
+    await this.pulse('test');
   }
 
   /** Re-publishes the token kept on the user document into the pair, after pairing. */
@@ -339,57 +327,29 @@ export class FirebaseBackend implements Backend {
     try {
       const uid = await this.uid();
       const snap = await getDoc(this.userRef(uid));
-      const token = snap.exists() ? (snap.data().pushToken as string | undefined) : undefined;
-      if (token) await this.setPushToken(token);
+      const fcm = snap.exists() ? (snap.data().fcmToken as string | undefined) : undefined;
+      if (fcm) await this.savePushTokens({ fcm });
     } catch {
       /* best effort */
     }
   }
 
-  /** Sends a push to the partner through Expo's service and remembers what came back. */
-  private async notifyPartner(
-    pairId: string,
-    uid: string,
-    message: (myName: string) => { title: string; body: string; data?: Record<string, unknown> },
-  ): Promise<void> {
-    try {
-      const data = (await getDoc(this.pairRef(pairId))).data();
-      const partnerUid = ((data?.members ?? []) as string[]).find((m) => m !== uid);
-      const token = partnerUid ? (data?.tokens?.[partnerUid] as string | undefined) : undefined;
-      if (!token) {
-        this.report = {
-          at: Date.now(),
-          ok: false,
-          detail: "Your partner's phone has not registered for notifications yet.",
-        };
-        return;
-      }
-      const m = message(String(data?.names?.[uid] ?? 'Your partner'));
-      this.report = await sendExpoPush({
-        to: token,
-        title: m.title,
-        body: m.body,
-        channelId: CHANNEL_PARTNER,
-        data: m.data,
-      });
-    } catch (e) {
-      this.report = { at: Date.now(), ok: false, detail: describe(e) };
-    }
+  async sendPulse(): Promise<void> {
+    await this.pulse('pulse');
   }
 
-  async sendPulse(): Promise<void> {
+  /**
+   * Writing the pulse is the whole job: a Cloud Function watches this collection and delivers the
+   * notification, which keeps working even if this phone is locked a moment later.
+   */
+  private async pulse(kind: 'pulse' | 'test'): Promise<void> {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
     const pair = this.pairRef(pairId);
     const members = ((await getDoc(pair)).data()?.members ?? []) as string[];
     const toUid = members.find((m) => m !== uid);
     if (!toUid) throw new Error('No partner yet');
-    await addDoc(collection(pair, 'pulses'), { fromUid: uid, toUid, sentAt: Date.now() });
-    void this.notifyPartner(pairId, uid, (name) => ({
-      title: `${name} is thinking of you`,
-      body: 'A pulse, just for you.',
-      data: { kind: 'pulse' },
-    }));
+    await addDoc(collection(pair, 'pulses'), { fromUid: uid, toUid, sentAt: Date.now(), kind });
   }
 }
 

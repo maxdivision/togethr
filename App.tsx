@@ -5,7 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createBackend } from './src/backend';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { MessageScreen, PairingScreen } from './src/screens/SetupScreens';
-import { ensurePush } from './src/lib/push';
+import { deviceToken, ensurePush } from './src/lib/push';
 import { clearReminders } from './src/lib/reminders';
 import { pushToWidget } from './src/widget/sync';
 import { useSession } from './src/state/useSession';
@@ -27,8 +27,10 @@ function Root() {
     let alive = true;
     const register = () => {
       ensurePush()
-        .then((state) => {
-          if (alive && state.token && paired) return backend.setPushToken(state.token);
+        .then(async (state) => {
+          if (!alive || !paired || state.permission !== 'granted') return;
+          const fcm = await deviceToken();
+          if (alive && fcm) await backend.savePushTokens({ fcm });
         })
         .catch(() => {});
     };

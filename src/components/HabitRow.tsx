@@ -76,7 +76,7 @@ export function HabitRow({
         accessibilityLabel={editing ? `Edit ${habit.title}` : undefined}
       >
         <Text style={styles.index}>{String(index + 1).padStart(2, '0')}</Text>
-        <Text style={[styles.title, bothDone && { color: colors.gold }]} numberOfLines={1}>
+        <Text style={[styles.title, bothDone && { color: colors.gold }]} numberOfLines={2}>
           {habit.title}
         </Text>
         {editing ? (
@@ -84,11 +84,11 @@ export function HabitRow({
             <Text style={styles.editText}>Edit plan</Text>
           </View>
         ) : sub ? (
-          <Text style={styles.detail} numberOfLines={1}>
+          <Text style={styles.detail} numberOfLines={2}>
             {habit.scope === 'mine' ? `Personal · ${sub}` : sub}
           </Text>
         ) : habit.scope === 'mine' ? (
-          <Text style={styles.detail} numberOfLines={1}>
+          <Text style={styles.detail} numberOfLines={2}>
             Personal
           </Text>
         ) : null}
@@ -111,10 +111,10 @@ export function HabitRow({
 }
 
 const styles = StyleSheet.create({
-  row: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8 },
+  row: { minHeight: 78, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 10 },
   divider: { borderBottomWidth: 1, borderBottomColor: colors.hairlineSoft },
-  ringCol: { width: 64, alignItems: 'center', justifyContent: 'center' },
-  center: { flex: 1, alignItems: 'center', paddingHorizontal: 6 },
+  ringCol: { width: 58, alignItems: 'center', justifyContent: 'center' },
+  center: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
   absent: { fontFamily: fonts.sans, fontSize: 18, color: colors.textFaint },
   index: {
     fontFamily: fonts.displayItalic,
@@ -124,12 +124,21 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     fontVariant: ['lining-nums'],
   },
-  title: { fontFamily: fonts.sansMedium, fontSize: 11.5, letterSpacing: 2.2, textTransform: 'uppercase', color: colors.text },
+  title: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 11.5,
+    lineHeight: 16,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+    color: colors.text,
+    textAlign: 'center',
+  },
   detail: {
     marginTop: 4,
     fontFamily: fonts.sans,
     fontSize: 9.5,
-    letterSpacing: 1.4,
+    lineHeight: 13,
+    letterSpacing: 0.9,
     textTransform: 'uppercase',
     color: colors.textFaint,
     textAlign: 'center',

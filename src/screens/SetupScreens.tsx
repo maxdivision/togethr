@@ -167,7 +167,7 @@ export function PairingScreen({ backend }: { backend: Backend }) {
 
   const needName = () => {
     if (name.trim()) return false;
-    setError('Tell us your name first, so your partner sees who you are.');
+    setError('Add your name first.');
     nameRef.current?.focus();
     return true;
   };
@@ -178,20 +178,28 @@ export function PairingScreen({ backend }: { backend: Backend }) {
   };
   const join = (c = codeRef.current) => {
     if (needName()) return;
-    if (c.length !== 6) return setError('Enter all 6 digits of your partner’s code.');
+    if (c.length !== 6) return setError('Enter all 6 digits.');
     run(() => backend.joinPair(c, name.trim())).then((ok) => ok || setCode(''));
   };
 
   if (step === 'welcome') {
     return (
       <Shell>
-        <Text style={styles.tag}>Two people. One streak.</Text>
+        <Text style={styles.tag}>Habits, but not alone.</Text>
         <GlassCard style={styles.card}>
-          <Text style={styles.p}>
-            Build habits together. You each close your own, and the streak only grows when both of you do.
-          </Text>
-          <Button label="Start a new streak" onPress={() => go('create')} />
-          <Button label="I have a partner’s code" ghost onPress={() => go('join')} />
+          {[
+            'Pick a few habits, together.',
+            'You both close them each day.',
+            'Miss a day and the count starts over.',
+          ].map((line, i) => (
+            <View key={line} style={styles.stepLine}>
+              <Text style={styles.stepNum}>{i + 1}</Text>
+              <Text style={styles.stepText}>{line}</Text>
+            </View>
+          ))}
+          <View style={{ height: 8 }} />
+          <Button label="Create a code" onPress={() => go('create')} />
+          <Button label="Enter a code" ghost onPress={() => go('join')} />
         </GlassCard>
       </Shell>
     );
@@ -200,8 +208,8 @@ export function PairingScreen({ backend }: { backend: Backend }) {
   return (
     <Shell onBack={() => go('welcome')}>
       <GlassCard style={styles.card}>
-        <Text style={styles.h}>{step === 'create' ? 'What should we call you?' : 'Join your partner'}</Text>
-        <Micro>Your name</Micro>
+        <Text style={styles.h}>{step === 'create' ? 'Your name' : 'Join your partner'}</Text>
+        <Micro>{step === 'create' ? 'Your partner sees this' : 'Your name'}</Micro>
         <TextInput
           ref={nameRef}
           value={name}
@@ -218,10 +226,10 @@ export function PairingScreen({ backend }: { backend: Backend }) {
           accessibilityLabel="Your name"
         />
         {step === 'create' ? (
-          <Button label="Get my code" busy={busy} onPress={create} />
+          <Button label="Get a code" busy={busy} onPress={create} />
         ) : (
           <>
-            <Micro>Partner’s 6-digit code</Micro>
+            <Micro>Their 6-digit code</Micro>
             <View style={{ height: 10 }} />
             <CodeInput
               value={code}
@@ -243,7 +251,18 @@ export function PairingScreen({ backend }: { backend: Backend }) {
 const styles = StyleSheet.create({
   root: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: colors.bg, overflow: 'hidden' },
   wordmark: { fontFamily: fonts.display, fontSize: 30, letterSpacing: 8, color: colors.text, textAlign: 'center' },
-  tag: { fontFamily: fonts.displayItalic, fontSize: 20, color: colors.textMuted, textAlign: 'center', marginTop: 10 },
+  tag: { fontFamily: fonts.displayItalic, fontSize: 21, color: colors.textMuted, textAlign: 'center', marginTop: 12 },
+  stepLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
+  stepNum: {
+    fontFamily: fonts.displayItalic,
+    fontSize: 16,
+    lineHeight: 21,
+    color: colors.gold,
+    width: 16,
+    textAlign: 'center',
+    fontVariant: ['lining-nums'],
+  },
+  stepText: { flex: 1, fontFamily: fonts.sans, fontSize: 13.5, lineHeight: 21, color: colors.textMuted },
   back: { position: 'absolute', left: 20, paddingVertical: 6 },
   backText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 1, color: colors.textMuted },
   card: { padding: 22, marginTop: 32 },

@@ -1,7 +1,6 @@
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import type { PushReport } from '../domain/models';
 
 export const CHANNEL_PARTNER = 'partner';
 export const CHANNEL_REMINDER = 'reminders';
@@ -21,6 +20,21 @@ Notifications.setNotificationHandler({
     };
   },
 });
+
+/**
+ * The phone's own FCM token. Notifications are sent by a Cloud Function inside the Firebase project,
+ * which addresses this token directly, so nothing has to authenticate against FCM from here.
+ */
+export async function deviceToken(): Promise<string | null> {
+  if (Platform.OS !== 'android') return null;
+  try {
+    const token = await Notifications.getDevicePushTokenAsync();
+    return typeof token.data === 'string' ? token.data : null;
+  } catch {
+    // Almost always a missing or mismatched google-services.json.
+    return null;
+  }
+}
 
 export type PushState = {
   /** Push is possible on this platform at all (not web). */
@@ -143,67 +157,6 @@ export async function scheduledCount(): Promise<number> {
   } catch {
     return 0;
   }
-}
-
-type ExpoTicket = {
-  data?: { status?: string; message?: string; details?: { error?: string } };
-  errors?: { code?: string; message?: string }[];
-};
-
-/**
- * Sends one push through Expo's service and says in plain words what came back. Never throws:
- * a failed push must not break the action that triggered it.
- */
-export async function sendExpoPush(message: {
-  to: string;
-  title: string;
-  body: string;
-  channelId?: string;
-  data?: Record<string, unknown>;
-}): Promise<PushReport> {
-  const at = Date.now();
-  try {
-    const res = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        to: message.to,
-        title: message.title,
-        body: message.body,
-        sound: 'default',
-        priority: 'high',
-        channelId: message.channelId ?? CHANNEL_PARTNER,
-        data: message.data ?? {},
-      }),
-    });
-    const json = (await res.json().catch(() => ({}))) as ExpoTicket;
-    if (!res.ok) return { at, ok: false, detail: `Expo replied HTTP ${res.status}. ${firstError(json)}`.trim() };
-    if (json.errors?.length) return { at, ok: false, detail: firstError(json) };
-    const d = json.data;
-    if (d?.status === 'ok') return { at, ok: true, detail: 'Accepted by Expo for delivery.' };
-    if (d?.status === 'error') {
-      const code = d.details?.error ?? 'unknown';
-      return { at, ok: false, detail: `${code}: ${d.message ?? 'no message'}${hint(code)}` };
-    }
-    return { at, ok: false, detail: 'Expo returned an answer in a shape this app does not know.' };
-  } catch (e) {
-    return { at, ok: false, detail: `Could not reach Expo: ${describe(e)}` };
-  }
-}
-
-function firstError(j: ExpoTicket): string {
-  const e = j.errors?.[0];
-  if (!e) return '';
-  return `${e.code ?? 'error'}: ${e.message ?? ''}`.trim();
-}
-
-/** The two failures that actually happen, each with the one fix that cures it. */
-function hint(code: string): string {
-  if (code === 'DeviceNotRegistered') return ' — the partner reinstalled or turned notifications off; their phone needs to open the app once.';
-  if (code === 'MismatchSenderId' || code === 'InvalidCredentials') {
-    return ' — the Expo project has no FCM V1 key yet. Upload the Firebase service-account key (see README, "Push").';
-  }
-  return '';
 }
 
 export function describe(e: unknown): string {

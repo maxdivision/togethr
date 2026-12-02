@@ -50,7 +50,7 @@ function Star({ size = 26 }: { size?: number }) {
   );
 }
 
-/** "IN SYNC: completed within 12 minutes. +2x Harmony Score." */
+/** "Both of you finished this within 12 minutes." */
 export function SyncModal({ data, onClose }: { data: SyncData | null; onClose: () => void }) {
   const last = useRef<SyncData | null>(data);
   if (data) last.current = data;
@@ -65,19 +65,14 @@ export function SyncModal({ data, onClose }: { data: SyncData | null; onClose: (
             <View style={styles.starRow}>
               <Star />
             </View>
-            <Text style={styles.title}>In Sync</Text>
+            <Text style={styles.title}>Same hour</Text>
             <Micro color={colors.textMuted} style={styles.habit}>
               {d?.habit}
             </Micro>
             <View style={styles.rule} />
             <Text style={styles.body}>
-              Completed within {d?.minutes} {d?.minutes === 1 ? 'minute' : 'minutes'}
+              You both finished this {d?.minutes} {d?.minutes === 1 ? 'minute' : 'minutes'} apart
             </Text>
-            <View style={styles.pill}>
-              <Micro color={colors.gold} style={{ letterSpacing: 2.8 }}>
-                +2× Harmony Score
-              </Micro>
-            </View>
           </GlassCard>
         </Pressable>
       </View>

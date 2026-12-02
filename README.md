@@ -19,32 +19,36 @@ itself through Android's alarm scheduler, so they arrive when the app is closed 
 server, and survive a reboot. Set them per habit: *Edit > Edit plan > Reminders*. Nothing else is
 required beyond allowing notifications once.
 
-**Partner pushes** (your partner finished a habit, or nudged you). These travel phone → Expo push
-service → FCM → the other phone. Two separate things must be in place, and missing either one means
-nothing is ever delivered:
+**Nudges and finished habits.** These have to reach a phone whose app is closed, and on Android only
+FCM can wake it. A Cloud Function in `functions/` does the sending: it watches `pulses` and
+`completions` in Firestore and calls FCM with the Admin SDK, which authenticates itself from the
+function's own runtime. No service-account key is downloaded or uploaded anywhere, so an
+organisation policy that blocks key creation does not get in the way. Sending from the server also
+survives the sender locking their phone a moment later, which a phone-to-phone send did not.
 
-**(a) The app must be able to register with FCM.** `android.googleServicesFile` in `app.json` points
-at `google-services.json`; without that line the file never reaches the Android build and the phone
-cannot get an FCM token at all, whatever else is configured.
+Two things make it work:
 
-**(b) Expo must be allowed to send on your behalf** — FCM credentials on the Expo project:
+1. `android.googleServicesFile` in `app.json` (already set) puts `google-services.json` into the
+   build, so each phone can register with FCM. Without it nothing can ever be delivered.
+2. The function has to be deployed. It needs the **Blaze** plan on the Firebase project (usage here
+   is far inside the free allowance, but a billing account must exist):
 
-1. Firebase console > Project settings > **Service accounts** > *Generate new private key* (a `.json`).
-2. In the project folder: `npx eas credentials` > Android > the build profile > **FCM V1** >
-   upload that `.json`. (Or expo.dev > the project > Credentials > Android > FCM V1.)
-3. Google Cloud console for the same project: make sure **Firebase Cloud Messaging API (V1)** is enabled.
-4. Rebuild and reinstall the APK, open the app on both phones once (that registers the tokens).
+```
+npx firebase login
+cd functions && npm install && cd ..
+npx firebase deploy --only functions
+```
 
-Without (b) Expo answers every send with `MismatchSenderId` or `InvalidCredentials` and nothing is
-delivered. The app no longer hides any of this: *··· > Notifications* shows permission, whether exact
-alarms are allowed, this phone's token, whether your partner's phone has registered, and a **Send a
-test nudge** button that reports exactly what the push service answered.
+Until it is deployed, *··· > Notifications > Send a test nudge* reports that the server never
+answered. After each send the function writes the result back to the pair document, so that screen
+shows whether the other phone was actually reached, and why not when it was not.
 
-Scheduled reminders also depend on Android's exact-alarm permission. Android 14 and later deny it to
-newly installed apps, and without it the system delivers scheduled notifications "at an approximate
-time", which on a sleeping phone can be hours. `SCHEDULE_EXACT_ALARM` is declared and the app asks
-for it from the Notifications screen; reminders are scheduled with `delivery: 'alarmClock'` by
-default, which Android downgrades by itself when the permission is missing.
+Scheduled reminders are separate and need no server. They do depend on Android's exact-alarm
+permission: Android 14 and later deny it to newly installed apps, and without it the system delivers
+scheduled notifications "at an approximate time", which on a sleeping phone can be hours.
+`SCHEDULE_EXACT_ALARM` is declared, the Notifications screen asks for it, and reminders are scheduled
+with `delivery: 'alarmClock'` by default (Android downgrades that by itself when the permission is
+missing, so it can never break scheduling).
 
 ## Run / build
 - `npm install && npx expo start` (Expo Go on both phones), or
@@ -54,7 +58,9 @@ The home-screen widget and local reminders are native: they do **not** work in E
 built APK.
 
 ## Checks
-- `npx tsc --noEmit`, `npx tsx scripts/streak.test.ts` (22 tests).
+- `npx tsc --noEmit`, `npx expo lint`, `npx tsx scripts/streak.test.ts` (28 tests), and
+  `cd functions && npx tsc --noEmit`.
+- `node` layout audit: every screen at 320, 360 and 412 px, checking that no text or field is cut off.
 - Web smoke test of the full flow with `EXPO_PUBLIC_DEV_BACKEND=1` (two tabs = two phones). Never set it in a shipped build.
 
 ## Habits and plans

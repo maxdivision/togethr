@@ -170,19 +170,17 @@ export class DevBackend implements Backend {
       p.pulses.push({ id: 'pl_' + rid(), fromUid: this.uid, toUid: to, sentAt: Date.now() });
     });
   }
-  async setPushToken(_token: string) {}
+  async savePushTokens(_tokens: { fcm: string | null }) {}
   async myUid() {
     return this.uid;
   }
-  lastPushReport(): PushReport | null {
-    return null;
+  async deliveryReports(): Promise<{ mine: PushReport | null; partner: PushReport | null }> {
+    return { mine: null, partner: null };
   }
   async pushStatus() {
     return { mine: false, partner: false };
   }
-  async testPartnerPush(): Promise<PushReport> {
-    return { at: Date.now(), ok: false, detail: 'The test backend does not send real pushes.' };
-  }
+  async testPartnerPush(): Promise<void> {}
   async leavePair() {
     this.mutate((w) => {
       const p = this.pairOf(w);

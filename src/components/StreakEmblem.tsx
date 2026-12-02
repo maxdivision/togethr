@@ -140,8 +140,8 @@ export function StreakEmblem({ streak, dimmed, fraction }: Props) {
 
   const untilCard = 3 - (streak % 3);
   const caption = dimmed
-    ? 'A day was missed. Close all eight rings today to restore the gold.'
-    : `A sealed card arrives in ${untilCard} ${untilCard === 1 ? 'day' : 'days'}`;
+    ? 'A day was missed. Finish today and it starts again.'
+    : `A card for you two in ${untilCard} ${untilCard === 1 ? 'day' : 'days'}`;
 
   return (
     <View style={styles.wrap}>
@@ -164,7 +164,7 @@ export function StreakEmblem({ streak, dimmed, fraction }: Props) {
       </View>
 
       <Micro color={dimmed ? colors.silver : colors.textMuted} style={styles.label}>
-        {dimmed ? 'Streak at rest' : 'In harmony'}
+        {dimmed ? 'Streak reset' : 'Together'}
       </Micro>
       <Text style={styles.caption}>{caption}</Text>
     </View>

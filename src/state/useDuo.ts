@@ -214,7 +214,10 @@ export function useDuo(pair: PairState, backend: Backend) {
     // The whole day just closed: streak grew. Every third day a sealed card arrives.
     const beforeInfo = computeStreak(today, before.habits, uids, before.completions);
     if (!beforeInfo.todayComplete && info.todayComplete) {
-      later(() => flashToast(`Day secured · ${info.streak} ${info.streak === 1 ? 'day' : 'days'} in harmony`), 1100);
+      later(
+        () => flashToast(`Day done · ${info.streak} ${info.streak === 1 ? 'day' : 'days'} in a row`),
+        1100,
+      );
       const k = `env|${today}`;
       if (info.streak % 3 === 0 && !seen.current.has(k)) {
         markSeen(k);
@@ -270,9 +273,16 @@ export function useDuo(pair: PairState, backend: Backend) {
     setPulseCooling(true);
     later(() => setPulseCooling(false), PULSE_COOLDOWN_MS);
     await run(() => backend.sendPulse());
-    const report = backend.lastPushReport();
-    if (report && !report.ok) setPushProblem(report.detail);
-    else flashToast(`Pulse sent to ${partner.name}`);
+    flashToast(`Nudge sent to ${partner.name}`);
+    // Delivery happens on the server, so the only honest answer comes back a moment later.
+    later(async () => {
+      try {
+        const { partner: report } = await backend.deliveryReports();
+        if (report && !report.ok && Date.now() - report.at < 60_000) setPushProblem(report.detail);
+      } catch {
+        /* offline: the screen already says so */
+      }
+    }, 4000);
   }, [backend, flashToast, later, partner, pulseCooling, run]);
 
   const answerBanner = useCallback(() => {

@@ -24,7 +24,8 @@ const expo = require('eslint-config-expo/flat');
 module.exports = [
   ...expo,
   {
-    ignores: ['dist/*', 'dist-dev/*', 'node_modules/*', '.expo/*', 'android/*', 'ios/*'],
+    // functions/ is its own package with its own dependencies and tsconfig.
+    ignores: ['dist/*', 'dist-dev/*', 'node_modules/*', '.expo/*', 'android/*', 'ios/*', 'functions/*'],
   },
   {
     rules: {

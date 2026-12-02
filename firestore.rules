@@ -27,13 +27,16 @@ service cloud.firestore {
 
       allow create: if signedIn() && request.resource.data.members == [request.auth.uid];
 
-      // Nobody may write a push token into someone else's slot.
+      // Nobody may write a push token into someone else's slot, and only the notification
+      // function (which runs with admin rights and bypasses these rules) writes delivery results.
       function tokensUntouchedOrMine() {
-        return !('tokens' in request.resource.data)
-          || request.resource.data.tokens
-               .diff(resource.data.get('tokens', {}))
+        return (
+          !('fcmTokens' in request.resource.data)
+          || request.resource.data.fcmTokens
+               .diff(resource.data.get('fcmTokens', {}))
                .affectedKeys()
-               .hasOnly([request.auth.uid]);
+               .hasOnly([request.auth.uid])
+        ) && !('deliveries' in request.resource.data.diff(resource.data).affectedKeys());
       }
 
       // Members can update; a newcomer can take the single empty seat (and nothing else).
@@ -61,6 +64,7 @@ service cloud.firestore {
         allow delete: if memberOfParent() && resource.data.uid == request.auth.uid;
       }
 
+      // A pulse is a nudge. Writing one is what makes the server send the notification.
       match /pulses/{id} {
         allow read: if memberOfParent();
         allow create: if memberOfParent() && request.resource.data.fromUid == request.auth.uid;

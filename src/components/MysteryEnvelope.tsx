@@ -33,7 +33,7 @@ function WaxSeal() {
   );
 }
 
-/** A digital wax-sealed card that flips open in 3D to reveal an intimate prompt. */
+/** A card that flips open to show one thing to do or ask each other. */
 export function MysteryEnvelope({ data, onClose }: { data: EnvelopeData | null; onClose: () => void }) {
   const last = useRef<EnvelopeData | null>(data);
   if (data) last.current = data;
@@ -72,16 +72,16 @@ export function MysteryEnvelope({ data, onClose }: { data: EnvelopeData | null; 
   return (
     <Overlay visible={!!data} onClose={flipped ? onClose : () => {}}>
       <View style={{ alignItems: 'center' }} pointerEvents="box-none">
-        <Pressable onPress={open} style={{ width: W, height: H }} accessibilityLabel="Open sealed card">
+        <Pressable onPress={open} style={{ width: W, height: H }} accessibilityLabel="Open the card">
           {/* front: sealed */}
           <Animated.View style={[styles.face, { zIndex: flipped ? 0 : 2 }, front]} pointerEvents={flipped ? 'none' : 'auto'}>
             <View style={styles.inner}>
               <Micro color={colors.gold} style={{ letterSpacing: 3.4 }}>
-                A sealed card
+                A card for you two
               </Micro>
               <Text style={styles.dayLine}>Day {d?.day}</Text>
               <WaxSeal />
-              <Text style={styles.hint}>Touch to open</Text>
+              <Text style={styles.hint}>Tap to open</Text>
             </View>
           </Animated.View>
 

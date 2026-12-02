@@ -1,12 +1,12 @@
 export type Prompt = { kind: string; text: string };
 
-/** Revealed by the sealed card every third day of a shared streak. */
+/** Shown by the card every third day of a streak. One small thing to do or ask. */
 export const PROMPTS: Prompt[] = [
-  { kind: 'Curated Evening', text: "Winner chooses tonight's wine & movie." },
-  { kind: 'Ask Me Anything', text: 'What is one small thing I did this week that you quietly loved?' },
-  { kind: 'Ritual', text: 'Ten unhurried minutes tonight. No phones, one song each.' },
-  { kind: 'Memory', text: 'Describe the first moment you knew this would last.' },
-  { kind: 'Little Adventure', text: 'Choose a street neither of us has walked. Go before sunset.' },
+  { kind: 'Tonight', text: 'One of you picks the film. The other makes the snacks.' },
+  { kind: 'Ask', text: 'What did I do this week that you liked and never said?' },
+  { kind: 'Ten minutes', text: 'Ten minutes tonight with both phones in another room.' },
+  { kind: 'Remember', text: 'Tell each other about the day you met.' },
+  { kind: 'Go out', text: 'Pick a street neither of you has walked. Go before dark.' },
 ];
 
 export const SUGGESTED_HABITS = [
