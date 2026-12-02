@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import Animated, {
   Easing,
@@ -11,18 +11,22 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as feel from '../lib/haptics';
-import { alpha, colors, motion } from '../theme/tokens';
+import { alpha, colors, fonts, motion } from '../theme/tokens';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 type Props = {
   color: string;
-  done: boolean;
+  /** Steps done, 0..target. */
+  count: number;
+  /** Steps needed. 1 for a plain check. */
+  target: number;
   /** Only your own ring can be held. */
   interactive?: boolean;
-  onComplete?: () => void;
-  /** Tap on your own finished ring. */
+  /** One hold = one step forward. */
+  onStep?: () => void;
+  /** Holding a finished ring clears the day. There is no dialog; the hold is the confirmation. */
   onUndo?: () => void;
   /** Partner shared a photo moment that hasn't been viewed: gold ring until opened. */
   indicator?: boolean;
@@ -34,13 +38,15 @@ type Props = {
 
 /**
  * The ritual ring. Press and hold for 1.2s: a luminous stroke fills while mechanical haptic ticks
- * escalate in weight and cadence; at 100% a success haptic confirms. Release early and it drains.
+ * escalate in weight and cadence; at 100% a success haptic confirms. Release early and it drains
+ * back to where it was. A counted habit fills one step per hold. Holding a finished ring empties it.
  */
 function HabitRingBase({
   color,
-  done,
+  count,
+  target,
   interactive = false,
-  onComplete,
+  onStep,
   onUndo,
   indicator = false,
   onPress,
@@ -51,7 +57,12 @@ function HabitRingBase({
   const r = size / 2 - 9;
   const circ = 2 * Math.PI * r;
 
-  const progress = useSharedValue(done ? 1 : 0);
+  const steps = Math.max(1, target);
+  const value = Math.min(1, Math.max(0, count / steps));
+  const done = count >= steps;
+  const next = Math.min(1, (count + 1) / steps);
+
+  const progress = useSharedValue(value);
   const press = useSharedValue(0);
 
   const holding = useRef(false);
@@ -59,14 +70,14 @@ function HabitRingBase({
   const tickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // External changes (partner completes, day reset) animate with a slow, liquid ease.
+  // External changes (partner completes, day reset, a step confirmed) ease in slowly.
   useEffect(() => {
     if (holding.current) return;
-    progress.value = withTiming(done ? 1 : 0, {
-      duration: done ? 1100 : 600,
+    progress.value = withTiming(value, {
+      duration: value > 0 ? 900 : 600,
       easing: Easing.out(Easing.cubic),
     });
-  }, [done, progress]);
+  }, [value, progress]);
 
   useEffect(
     () => () => {
@@ -94,18 +105,22 @@ function HabitRingBase({
   };
 
   const startHold = () => {
-    if (!interactive || done || holding.current) return;
+    if (!interactive || holding.current) return;
     holding.current = true;
     startedAt.current = Date.now();
     press.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.cubic) });
-    progress.value = withTiming(1, { duration: motion.holdMs, easing: Easing.linear });
+    progress.value = withTiming(done ? 0 : next, { duration: motion.holdMs, easing: Easing.linear });
     feel.tick(0);
     scheduleTick();
     doneTimer.current = setTimeout(() => {
       holding.current = false;
       clearTimers();
-      feel.success();
-      onComplete?.();
+      if (done) {
+        onUndo?.();
+      } else {
+        feel.success();
+        onStep?.();
+      }
     }, motion.holdMs);
   };
 
@@ -114,7 +129,7 @@ function HabitRingBase({
     if (!holding.current) return;
     holding.current = false;
     clearTimers();
-    progress.value = withTiming(0, { duration: 500, easing: Easing.out(Easing.cubic) });
+    progress.value = withTiming(value, { duration: 500, easing: Easing.out(Easing.cubic) });
   };
 
   const mainProps = useAnimatedProps(() => ({ strokeDashoffset: circ * (1 - progress.value) }));
@@ -130,17 +145,25 @@ function HabitRingBase({
   const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 - 0.045 * press.value }] }));
 
   const track = interactive ? alpha(color, 0.3) : 'rgba(255,255,255,0.10)';
+  const showCount = steps > 1 && !done;
+  const hint = done
+    ? `${label}, done. Press and hold to reopen`
+    : steps > 1
+      ? `${label}, ${count} of ${steps}. Press and hold for one more`
+      : `${label}, press and hold to complete`;
 
   return (
     <Pressable
       onPressIn={startHold}
       onPressOut={endHold}
-      onPress={interactive ? (done ? onUndo : undefined) : onPress}
+      onPress={interactive ? undefined : onPress}
       disabled={interactive ? false : !onPress}
       accessibilityRole="button"
-      accessibilityLabel={interactive ? (done ? `${label}, done. Double tap to undo` : `${label}, press and hold to complete`) : label}
-      accessibilityActions={interactive && !done ? [{ name: 'activate', label: 'Complete' }] : undefined}
-      onAccessibilityAction={() => (interactive && !done ? onComplete?.() : undefined)}
+      accessibilityLabel={interactive ? hint : label}
+      accessibilityActions={
+        interactive ? [{ name: 'activate', label: done ? 'Reopen' : 'Complete one step' }] : undefined
+      }
+      onAccessibilityAction={() => (interactive ? (done ? onUndo?.() : onStep?.()) : undefined)}
     >
       <Animated.View style={[{ width: size, height: size }, scaleStyle]}>
         {/* rotated so the stroke starts at 12 o'clock */}
@@ -186,9 +209,24 @@ function HabitRingBase({
             animatedProps={checkProps}
           />
         </Svg>
+
+        {showCount ? (
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.center]}>
+            <Text style={[styles.count, { color }]}>
+              {count}
+              <Text style={styles.of}>/{steps}</Text>
+            </Text>
+          </View>
+        ) : null}
       </Animated.View>
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  center: { alignItems: 'center', justifyContent: 'center' },
+  count: { fontFamily: fonts.sansMedium, fontSize: 14, lineHeight: 17 },
+  of: { fontFamily: fonts.sans, fontSize: 10, color: colors.textFaint },
+});
 
 export const HabitRing = memo(HabitRingBase);

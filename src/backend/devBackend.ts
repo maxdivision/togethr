@@ -5,7 +5,18 @@
  * It is only used when EXPO_PUBLIC_DEV_BACKEND=1 at build time (never in a shipped build).
  */
 import { isoDate } from '../domain/streak';
-import type { Backend, Completion, Habit, Member, PairState, Pulse, Session } from '../domain/models';
+import { normalizeHabit } from '../domain/models';
+import type {
+  Backend,
+  Completion,
+  Habit,
+  HabitDraft,
+  Member,
+  PairState,
+  Pulse,
+  PushReport,
+  Session,
+} from '../domain/models';
 
 type PairRow = {
   code: string;
@@ -60,7 +71,7 @@ export class DevBackend implements Backend {
       pairId,
       me,
       partner: member(other),
-      habits: [...p.habits].sort((a, b) => a.order - b.order),
+      habits: [...p.habits].map((h) => normalizeHabit(h)).sort((a, b) => a.order - b.order),
       completions: p.completions,
       pulses: [...p.pulses].sort((a, b) => b.sentAt - a.sentAt).slice(0, 10),
     };
@@ -118,16 +129,24 @@ export class DevBackend implements Backend {
     return p;
   }
 
-  async addHabit(title: string, detail: string) {
+  async addHabit(draft: HabitDraft) {
+    if (!draft.title.trim()) throw new Error('Give the habit a name');
     this.mutate((w) =>
-      this.pairOf(w).habits.push({
-        id: 'h_' + rid(),
-        title: title.trim(),
-        detail: detail.trim(),
-        createdOn: isoDate(),
-        order: Date.now(),
-      }),
+      this.pairOf(w).habits.push(
+        normalizeHabit({
+          id: 'h_' + rid(),
+          createdOn: isoDate(),
+          order: Date.now(),
+          ...draft,
+        }),
+      ),
     );
+  }
+  async updateHabit(habitId: string, draft: HabitDraft) {
+    this.mutate((w) => {
+      const p = this.pairOf(w);
+      p.habits = p.habits.map((h) => (h.id === habitId ? normalizeHabit({ ...h, ...draft }) : h));
+    });
   }
   async removeHabit(habitId: string) {
     this.mutate((w) => {
@@ -135,11 +154,12 @@ export class DevBackend implements Backend {
       p.habits = p.habits.filter((h) => h.id !== habitId);
     });
   }
-  async setCompleted(habitId: string, date: string, done: boolean) {
+  async setProgress(habitId: string, date: string, count: number) {
     this.mutate((w) => {
       const p = this.pairOf(w);
       p.completions = p.completions.filter((c) => !(c.habitId === habitId && c.uid === this.uid && c.date === date));
-      if (done) p.completions.push({ habitId, uid: this.uid, date, at: Date.now() });
+      const n = Math.max(0, Math.round(count));
+      if (n > 0) p.completions.push({ habitId, uid: this.uid, date, at: Date.now(), count: n });
     });
   }
   async sendPulse() {
@@ -151,6 +171,12 @@ export class DevBackend implements Backend {
     });
   }
   async setPushToken(_token: string) {}
+  async myUid() {
+    return this.uid;
+  }
+  lastPushReport(): PushReport | null {
+    return null;
+  }
   async leavePair() {
     this.mutate((w) => {
       const p = this.pairOf(w);

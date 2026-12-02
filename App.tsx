@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createBackend } from './src/backend';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { MessageScreen, PairingScreen, WaitingScreen } from './src/screens/SetupScreens';
-import { registerForPush } from './src/lib/push';
+import { ensurePush } from './src/lib/push';
+import { clearReminders } from './src/lib/reminders';
 import { pushToWidget } from './src/widget/sync';
 import { useSession } from './src/state/useSession';
 import { useDuoFonts } from './src/theme/fonts';
@@ -17,17 +18,34 @@ function Root() {
   const session = useSession(backend, retry);
   const paired = session.kind === 'paired';
 
-  // Ask for notification permission once paired and hand this phone's token to the partner's side.
+  // Ask for notification permission once paired, then keep handing this phone's token to the
+  // partner's side: on every foreground, because a token can be replaced after an app update.
   useEffect(() => {
     if (!backend || !paired) return;
-    registerForPush().then((token) => {
-      if (token) backend.setPushToken(token).catch(() => {});
+    let alive = true;
+    const register = () => {
+      ensurePush()
+        .then((state) => {
+          if (alive && state.token) return backend.setPushToken(state.token);
+        })
+        .catch(() => {});
+    };
+    register();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') register();
     });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
   }, [backend, paired]);
 
-  // Leaving a pair clears the widget.
+  // Leaving a pair clears the widget and every reminder this phone was holding.
   useEffect(() => {
-    if (session.kind === 'unpaired') pushToWidget(null);
+    if (session.kind === 'unpaired') {
+      pushToWidget(null);
+      void clearReminders();
+    }
   }, [session.kind]);
 
   if (!backend) {

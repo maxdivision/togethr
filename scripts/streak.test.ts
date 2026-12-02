@@ -1,15 +1,32 @@
 import assert from 'node:assert/strict';
-import { addDays, computeStreak, isoDate } from '../src/domain/streak';
-import type { Completion, Habit } from '../src/domain/models';
+import { addDays, computeStreak, isoDate, isDone, progressOf } from '../src/domain/streak';
+import {
+  appliesOn,
+  daysLabel,
+  normalizeHabit,
+  planLine,
+  requiredUids,
+  type Completion,
+  type Habit,
+  type HabitDraft,
+} from '../src/domain/models';
 
-const today = '2026-11-18';
+const today = '2026-11-18'; // a Wednesday
 const A = 'a';
 const B = 'b';
-const habit = (id: string, createdOn = '2026-11-01'): Habit => ({ id, title: id, detail: '', createdOn, order: 0 });
-const both = (date: string, habitId = 'h1'): Completion[] => [
-  { habitId, uid: A, date, at: 0 },
-  { habitId, uid: B, date, at: 0 },
-];
+
+const habit = (id: string, createdOn = '2026-11-01', extra: Partial<Habit> = {}): Habit =>
+  normalizeHabit({ id, title: id, createdOn, order: 0, ...extra });
+
+const step = (habitId: string, uid: string, date: string, count = 1): Completion => ({
+  habitId,
+  uid,
+  date,
+  at: 0,
+  count,
+});
+
+const both = (date: string, habitId = 'h1'): Completion[] => [step(habitId, A, date), step(habitId, B, date)];
 const run = (habits: Habit[], c: Completion[]) => computeStreak(today, habits, [A, B], c);
 
 let passed = 0;
@@ -18,6 +35,8 @@ const test = (name: string, fn: () => void) => {
   passed++;
   console.log('ok  ', name);
 };
+
+// ---- dates ------------------------------------------------------------------------------------
 
 test('addDays crosses month and year boundaries', () => {
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');
@@ -28,6 +47,8 @@ test('addDays crosses month and year boundaries', () => {
 test('isoDate is zero padded and local', () => {
   assert.equal(isoDate(new Date(2026, 0, 5)), '2026-01-05');
 });
+
+// ---- streak -----------------------------------------------------------------------------------
 
 test('no completions: streak 0, at rest because days could have been missed', () => {
   const r = run([habit('h1')], []);
@@ -56,7 +77,7 @@ test('a gap breaks the streak', () => {
 });
 
 test('one person missing breaks the day and puts the streak at rest', () => {
-  const c = [...both(addDays(today, -2)), { habitId: 'h1', uid: A, date: addDays(today, -1), at: 0 }];
+  const c = [...both(addDays(today, -2)), step('h1', A, addDays(today, -1))];
   const r = run([habit('h1')], c);
   assert.equal(r.streak, 0);
   assert.equal(r.atRest, true);
@@ -75,6 +96,108 @@ test('a habit added today does not break existing history', () => {
 test('all habits must be done by both', () => {
   const c = [...both(addDays(today, -1)), ...both(addDays(today, -1), 'h2'), ...both(addDays(today, -2))];
   assert.equal(run([habit('h1'), habit('h2')], c).streak, 1);
+});
+
+// ---- counted habits ---------------------------------------------------------------------------
+
+test('a counted habit is only done at its target', () => {
+  const h = habit('water', '2026-11-01', { kind: 'count', target: 5, unit: 'glass of water' });
+  assert.equal(isDone([step('water', A, today, 4)], h, A, today), false);
+  assert.equal(isDone([step('water', A, today, 5)], h, A, today), true);
+  assert.equal(progressOf([step('water', A, today, 3)], 'water', A, today), 3);
+});
+
+test('a partly drunk day does not count for the streak', () => {
+  const h = habit('water', '2026-11-01', { kind: 'count', target: 5 });
+  const c = [step('water', A, today, 5), step('water', B, today, 2)];
+  assert.equal(run([h], c).todayComplete, false);
+  assert.equal(run([h], [step('water', A, today, 5), step('water', B, today, 5)]).todayComplete, true);
+});
+
+test('counts above the target are not needed and not harmful', () => {
+  const h = habit('water', '2026-11-01', { kind: 'count', target: 3 });
+  assert.equal(isDone([step('water', A, today, 9)], h, A, today), true);
+});
+
+// ---- weekdays ---------------------------------------------------------------------------------
+
+test('a Mon-Fri habit is absent on a weekend and does not break the streak', () => {
+  const sunday = '2026-11-15';
+  const h = habit('run', '2026-11-01', { days: [1, 2, 3, 4, 5] });
+  assert.equal(appliesOn(h, sunday), false);
+  assert.equal(appliesOn(h, today), true); // Wednesday
+  // Mon, Tue, Wed done; the weekend before simply does not count against them.
+  const c = [addDays(today, -2), addDays(today, -1), today].flatMap((d) => both(d, 'run'));
+  assert.equal(computeStreak(today, [h], [A, B], c).streak, 3);
+});
+
+test('a day where nothing applies is never "complete"', () => {
+  const saturday = '2026-11-14';
+  const h = habit('run', '2026-11-01', { days: [1, 2, 3, 4, 5] });
+  assert.equal(computeStreak(saturday, [h], [A, B], both(saturday, 'run')).todayComplete, false);
+});
+
+// ---- personal habits --------------------------------------------------------------------------
+
+test('a personal habit is owed by its owner only', () => {
+  const h = habit('study', '2026-11-01', { scope: 'mine', ownerUid: A });
+  assert.deepEqual(requiredUids(h, [A, B]), [A]);
+  assert.deepEqual(requiredUids(habit('shared'), [A, B]), [A, B]);
+  // A alone closes the day.
+  assert.equal(computeStreak(today, [h], [A, B], [step('study', A, today)]).todayComplete, true);
+});
+
+test('a personal habit whose owner left the pair blocks nothing by accident', () => {
+  const h = habit('study', '2026-11-01', { scope: 'mine', ownerUid: 'ghost' });
+  assert.deepEqual(requiredUids(h, [A, B]), []);
+  // Nobody can close it, so the day cannot be complete: it must be deleted, not silently ignored.
+  assert.equal(computeStreak(today, [h], [A, B], []).todayComplete, false);
+});
+
+// ---- normalising old documents ----------------------------------------------------------------
+
+test('a habit document from the first version gets sane defaults', () => {
+  const h = normalizeHabit({ id: 'h1', title: 'Walk', detail: '', createdOn: '2026-01-01', order: 1 });
+  assert.equal(h.kind, 'check');
+  assert.equal(h.target, 1);
+  assert.deepEqual(h.days, [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(h.reminders, []);
+  assert.equal(h.scope, 'shared');
+});
+
+test('rubbish in a document cannot produce a broken habit', () => {
+  const h = normalizeHabit({
+    id: 'h1',
+    title: '  Water  ',
+    kind: 'count',
+    target: 999,
+    days: [9, -1, 3, 3],
+    reminders: ['25:00', '08:00', 'nope', '08:00'],
+  } as Partial<Habit> & { id: string });
+  assert.equal(h.title, 'Water');
+  assert.equal(h.target, 20); // clamped
+  assert.deepEqual(h.days, [3]);
+  assert.deepEqual(h.reminders, ['08:00', '08:00']); // valid ones kept, invalid dropped
+});
+
+test('a check habit never keeps a target above one', () => {
+  const h = normalizeHabit({ id: 'h1', title: 'Walk', kind: 'check', target: 7 } as HabitDraft & { id: string });
+  assert.equal(h.target, 1);
+});
+
+// ---- plan wording -----------------------------------------------------------------------------
+
+test('the plan line reads the way a person would say it', () => {
+  const h = habit('water', '2026-11-01', {
+    kind: 'count',
+    target: 5,
+    unit: 'glass of water',
+    days: [1, 2, 3, 4, 5],
+    reminders: ['08:00', '12:00'],
+  });
+  assert.equal(planLine(h), '5 × glass of water · Mon–Fri · 08:00, 12:00');
+  assert.equal(daysLabel([0, 1, 2, 3, 4, 5, 6]), '');
+  assert.equal(daysLabel([0, 6]), 'Weekend');
 });
 
 console.log(`\n${passed} passed`);

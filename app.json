@@ -45,8 +45,8 @@
             {
               "name": "Togethr",
               "label": "Togethr",
-              "description": "Your streak and what you both finished today",
-              "minWidth": "250dp",
+              "description": "Your streak, what you both finished today, and a nudge",
+              "minWidth": "140dp",
               "minHeight": "110dp",
               "targetCellWidth": 4,
               "targetCellHeight": 2,

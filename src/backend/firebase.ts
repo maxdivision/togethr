@@ -27,14 +27,26 @@ import {
 import { Platform } from 'react-native';
 import { firebaseConfig } from './config';
 import { addDays, isoDate } from '../domain/streak';
-import type { Backend, Completion, Habit, Member, PairState, Pulse, Session } from '../domain/models';
+import {
+  normalizeHabit,
+  type Backend,
+  type Completion,
+  type Habit,
+  type HabitDraft,
+  type Member,
+  type PairState,
+  type Pulse,
+  type PushReport,
+  type Session,
+} from '../domain/models';
+import { CHANNEL_PARTNER, describe, sendExpoPush } from '../lib/push';
 
 /** Firestore layout (see firestore.rules):
- *  users/{uid}                              { pairId }
+ *  users/{uid}                              { pairId, pushToken }
  *  codes/{code}                             { pairId, createdBy, createdAt }
- *  pairs/{pairId}                           { code, members[], names{}, colors{}, createdAt }
- *  pairs/{pairId}/habits/{id}               { title, detail, createdOn, order }
- *  pairs/{pairId}/completions/{date_habit_uid}  { habitId, uid, date, at }
+ *  pairs/{pairId}                           { code, members[], names{}, colors{}, tokens{}, createdAt }
+ *  pairs/{pairId}/habits/{id}               { title, detail, createdOn, order, kind, target, unit, days[], reminders[], scope, ownerUid }
+ *  pairs/{pairId}/completions/{date_habit_uid}  { habitId, uid, date, at, count }
  *  pairs/{pairId}/pulses/{id}               { fromUid, toUid, sentAt }
  */
 
@@ -53,9 +65,25 @@ function makeAuth(): Auth {
   }
 }
 
+/** Only the plan fields a draft actually sets, so an edit never wipes what it did not touch. */
+function draftFields(draft: HabitDraft): DocumentData {
+  const out: DocumentData = {};
+  if (draft.title !== undefined) out.title = draft.title.trim().slice(0, 40);
+  if (draft.detail !== undefined) out.detail = draft.detail.trim().slice(0, 60);
+  if (draft.kind !== undefined) out.kind = draft.kind;
+  if (draft.target !== undefined) out.target = draft.target;
+  if (draft.unit !== undefined) out.unit = draft.unit.trim().slice(0, 24);
+  if (draft.days !== undefined) out.days = draft.days;
+  if (draft.reminders !== undefined) out.reminders = draft.reminders;
+  if (draft.scope !== undefined) out.scope = draft.scope;
+  if (draft.ownerUid !== undefined) out.ownerUid = draft.ownerUid;
+  return out;
+}
+
 export class FirebaseBackend implements Backend {
   private auth: Auth;
   private db: Firestore;
+  private report: PushReport | null = null;
 
   constructor() {
     this.auth = makeAuth();
@@ -65,6 +93,14 @@ export class FirebaseBackend implements Backend {
   private async uid(): Promise<string> {
     if (this.auth.currentUser) return this.auth.currentUser.uid;
     return (await signInAnonymously(this.auth)).user.uid;
+  }
+
+  myUid(): Promise<string> {
+    return this.uid();
+  }
+
+  lastPushReport(): PushReport | null {
+    return this.report;
   }
 
   private userRef = (uid: string) => doc(this.db, 'users', uid);
@@ -162,10 +198,13 @@ export class FirebaseBackend implements Backend {
           colors: { [uid]: 0 },
           createdAt: Date.now(),
         });
-        tx.set(this.userRef(uid), { pairId: pairRef.id });
+        tx.set(this.userRef(uid), { pairId: pairRef.id }, { merge: true });
         return true;
       });
-      if (created) return code;
+      if (created) {
+        void this.publishToken();
+        return code;
+      }
     }
     throw new Error('Could not create a code, please try again');
   }
@@ -190,30 +229,47 @@ export class FirebaseBackend implements Backend {
           [`colors.${uid}`]: 1,
         });
       }
-      tx.set(this.userRef(uid), { pairId });
+      tx.set(this.userRef(uid), { pairId }, { merge: true });
     });
+    void this.publishToken();
   }
 
   async leavePair(): Promise<void> {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
     const batch = writeBatch(this.db);
-    batch.update(this.pairRef(pairId), { members: arrayRemove(uid) });
+    batch.update(this.pairRef(pairId), { members: arrayRemove(uid), [`tokens.${uid}`]: null });
     batch.delete(this.userRef(uid));
     await batch.commit();
   }
 
-  // ---- habits, completions, pulses -----------------------------------------------------------------
+  // ---- habits, progress, pulses ---------------------------------------------------------------
 
-  async addHabit(title: string, detail: string): Promise<void> {
+  async addHabit(draft: HabitDraft): Promise<void> {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
+    if (!draft.title.trim()) throw new Error('Give the habit a name');
     await addDoc(collection(this.pairRef(pairId), 'habits'), {
-      title: title.trim(),
-      detail: detail.trim(),
+      detail: '',
+      kind: 'check',
+      target: 1,
+      unit: '',
+      days: [0, 1, 2, 3, 4, 5, 6],
+      reminders: [],
+      scope: 'shared',
+      ownerUid: '',
+      ...draftFields(draft),
       createdOn: isoDate(),
       order: Date.now(),
     });
+  }
+
+  async updateHabit(habitId: string, draft: HabitDraft): Promise<void> {
+    const uid = await this.uid();
+    const pairId = await this.pairIdOf(uid);
+    const fields = draftFields(draft);
+    if (Object.keys(fields).length === 0) return;
+    await updateDoc(doc(this.pairRef(pairId), 'habits', habitId), fields);
   }
 
   async removeHabit(habitId: string): Promise<void> {
@@ -222,46 +278,81 @@ export class FirebaseBackend implements Backend {
     await deleteDoc(doc(this.pairRef(pairId), 'habits', habitId));
   }
 
-  async setCompleted(habitId: string, date: string, done: boolean): Promise<void> {
+  async setProgress(habitId: string, date: string, count: number): Promise<void> {
     const uid = await this.uid();
     const pairId = await this.pairIdOf(uid);
-    const ref = doc(this.pairRef(pairId), 'completions', `${date}_${habitId}_${uid}`);
-    if (done) {
-      await setDoc(ref, { habitId, uid, date, at: Date.now() });
-      const habit = await getDoc(doc(this.pairRef(pairId), 'habits', habitId));
-      const title = String(habit.data()?.title ?? 'a habit');
-      void this.notifyPartner(pairId, uid, (name) => ({
-        title: `${name} finished ${title}`,
-        body: 'Your turn. Hold your ring.',
-      }));
-    } else await deleteDoc(ref);
+    const pair = this.pairRef(pairId);
+    const ref = doc(pair, 'completions', `${date}_${habitId}_${uid}`);
+    const n = Math.max(0, Math.round(count));
+
+    if (n <= 0) {
+      await deleteDoc(ref);
+      return;
+    }
+    await setDoc(ref, { habitId, uid, date, at: Date.now(), count: n });
+
+    // Tell the partner only when the habit is actually finished, not on every sip.
+    const habitSnap = await getDoc(doc(pair, 'habits', habitId));
+    const habit = normalizeHabit({ id: habitId, ...(habitSnap.data() as Partial<Habit> | undefined) });
+    if (n < habit.target) return;
+    const title = habit.title || 'a habit';
+    void this.notifyPartner(pairId, uid, (name) => ({
+      title: `${name} finished ${title}`,
+      body: 'Your turn. Hold your ring.',
+      data: { kind: 'partner', habitId },
+    }));
   }
+
+  // ---- push -----------------------------------------------------------------------------------
 
   async setPushToken(token: string): Promise<void> {
     const uid = await this.uid();
+    // Kept on the user document too, so a re-pair does not lose it.
+    await setDoc(this.userRef(uid), { pushToken: token }, { merge: true });
     const pairId = await this.pairIdOf(uid);
     await updateDoc(this.pairRef(pairId), { [`tokens.${uid}`]: token });
   }
 
-  /** Sends a push to the partner through Expo's push service. Never throws: a failed push must not break the action. */
+  /** Re-publishes the token kept on the user document into the pair, after pairing. */
+  private async publishToken(): Promise<void> {
+    try {
+      const uid = await this.uid();
+      const snap = await getDoc(this.userRef(uid));
+      const token = snap.exists() ? (snap.data().pushToken as string | undefined) : undefined;
+      if (token) await this.setPushToken(token);
+    } catch {
+      /* best effort */
+    }
+  }
+
+  /** Sends a push to the partner through Expo's service and remembers what came back. */
   private async notifyPartner(
     pairId: string,
     uid: string,
-    message: (myName: string) => { title: string; body: string },
+    message: (myName: string) => { title: string; body: string; data?: Record<string, unknown> },
   ): Promise<void> {
     try {
       const data = (await getDoc(this.pairRef(pairId))).data();
       const partnerUid = ((data?.members ?? []) as string[]).find((m) => m !== uid);
       const token = partnerUid ? (data?.tokens?.[partnerUid] as string | undefined) : undefined;
-      if (!token) return;
-      const { title, body } = message(String(data?.names?.[uid] ?? 'Your partner'));
-      await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ to: token, title, body, sound: 'default', channelId: 'default', priority: 'high' }),
+      if (!token) {
+        this.report = {
+          at: Date.now(),
+          ok: false,
+          detail: "Your partner's phone has not registered for notifications yet.",
+        };
+        return;
+      }
+      const m = message(String(data?.names?.[uid] ?? 'Your partner'));
+      this.report = await sendExpoPush({
+        to: token,
+        title: m.title,
+        body: m.body,
+        channelId: CHANNEL_PARTNER,
+        data: m.data,
       });
-    } catch {
-      /* best effort */
+    } catch (e) {
+      this.report = { at: Date.now(), ok: false, detail: describe(e) };
     }
   }
 
@@ -273,7 +364,11 @@ export class FirebaseBackend implements Backend {
     const toUid = members.find((m) => m !== uid);
     if (!toUid) throw new Error('No partner yet');
     await addDoc(collection(pair, 'pulses'), { fromUid: uid, toUid, sentAt: Date.now() });
-    void this.notifyPartner(pairId, uid, (name) => ({ title: `${name} is thinking of you`, body: 'A pulse, just for you.' }));
+    void this.notifyPartner(pairId, uid, (name) => ({
+      title: `${name} is thinking of you`,
+      body: 'A pulse, just for you.',
+      data: { kind: 'pulse' },
+    }));
   }
 }
 
@@ -299,21 +394,19 @@ function build(
   if (!partnerUid) return { kind: 'waiting', code: pair.code ?? '', me };
 
   const habits: Habit[] = habitDocs
-    .map((d) => {
-      const x = d.data();
-      return {
-        id: d.id,
-        title: String(x.title ?? ''),
-        detail: String(x.detail ?? ''),
-        createdOn: String(x.createdOn ?? '1970-01-01'),
-        order: Number(x.order ?? 0),
-      };
-    })
+    .map((d) => normalizeHabit({ id: d.id, ...(d.data() as Partial<Habit>) }))
     .sort((a, b) => a.order - b.order);
 
   const completions: Completion[] = completionDocs.map((d) => {
     const x = d.data();
-    return { habitId: String(x.habitId), uid: String(x.uid), date: String(x.date), at: Number(x.at ?? 0) };
+    return {
+      habitId: String(x.habitId),
+      uid: String(x.uid),
+      date: String(x.date),
+      at: Number(x.at ?? 0),
+      // Documents written by the first version have no count: one write meant "done".
+      count: Math.max(1, Number(x.count ?? 1)),
+    };
   });
 
   const pulses: Pulse[] = pulseDocs.map((d) => {

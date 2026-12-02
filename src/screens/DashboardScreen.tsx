@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { PulseRipple } from '../components/Atmosphere';
@@ -10,13 +10,18 @@ import { Backdrop, GlassCard, Micro, Reveal } from '../components/primitives';
 import { StreakEmblem } from '../components/StreakEmblem';
 import { SyncModal } from '../components/SyncModal';
 import { SUGGESTED_HABITS } from '../data/content';
-import { MAX_HABITS, type Backend, type PairState } from '../domain/models';
+import { appliesOn, requiredUids, MAX_HABITS, type Backend, type Habit, type HabitDraft, type PairState } from '../domain/models';
+import { isoDate } from '../domain/streak';
+import { ensurePush } from '../lib/push';
 import { useDuo } from '../state/useDuo';
 import { alpha, colors, fonts } from '../theme/tokens';
+import { HabitEditor } from './HabitEditor';
+import { NotificationsScreen } from './NotificationsScreen';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** Only for the two things that really cannot be taken back. Checking a habit off never asks. */
 function confirm(title: string, message: string, okLabel: string, onOk: () => void) {
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) onOk();
@@ -36,6 +41,8 @@ function HeartbeatGlyph({ color }: { color: string }) {
   );
 }
 
+type View_ = { kind: 'board' } | { kind: 'editor'; habit: Habit | null } | { kind: 'notifications' };
+
 export function DashboardScreen({ pair, backend }: { pair: PairState; backend: Backend }) {
   const insets = useSafeAreaInsets();
   const d = useDuo(pair, backend);
@@ -45,35 +52,89 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
   const { ui, actions } = d;
   const [size, setSize] = useState({ w: 390, h: 844 });
   const [editing, setEditing] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState('');
+  const [view, setView] = useState<View_>({ kind: 'board' });
+  const [notifyOff, setNotifyOff] = useState(false);
 
-  const total = habits.length;
-  const canAdd = total < MAX_HABITS;
-  const submit = (name = title) => {
-    if (!name.trim()) return;
-    actions.addHabit(name, '');
-    setTitle('');
-    setAdding(false);
-  };
+  // Only to warn inside the editor that reminders would stay silent on this phone.
+  useEffect(() => {
+    ensurePush(false).then((s) => setNotifyOff(s.supported && s.permission !== 'granted'));
+  }, [view.kind]);
 
-  const myLeft = total - d.myCount;
-  const theirLeft = total - d.partnerCount;
+  const today = isoDate();
+  const uids: [string, string] = [me.uid, partner.uid];
+  /** Not editing: today's plan. Editing: everything, so a Mon–Fri habit can be fixed on a Sunday. */
+  const rows = editing ? habits : d.due;
+  const canAdd = habits.length < MAX_HABITS;
+
+  if (view.kind === 'editor') {
+    return (
+      <HabitEditor
+        habit={view.habit}
+        myUid={me.uid}
+        partnerName={partner.name}
+        notificationsOff={notifyOff}
+        onOpenNotifications={() => setView({ kind: 'notifications' })}
+        onSave={(draft: HabitDraft) => {
+          if (view.habit) actions.updateHabit(view.habit.id, draft);
+          else actions.addHabit(draft);
+          setView({ kind: 'board' });
+        }}
+        onDelete={
+          view.habit
+            ? () => {
+                const h = view.habit as Habit;
+                confirm(`Delete “${h.title}”?`, 'It disappears for both of you. Your streak history stays.', 'Delete', () => {
+                  actions.removeHabit(h.id);
+                  setView({ kind: 'board' });
+                });
+              }
+            : undefined
+        }
+        onClose={() => setView({ kind: 'board' })}
+      />
+    );
+  }
+
+  if (view.kind === 'notifications') {
+    return (
+      <NotificationsScreen
+        backend={backend}
+        habits={habits}
+        myUid={me.uid}
+        partnerUid={partner.uid}
+        partnerName={partner.name}
+        onClose={() => setView({ kind: 'board' })}
+        onDisconnect={() =>
+          confirm(
+            `Disconnect from ${partner.name}?`,
+            'You will leave this shared streak and cannot rejoin without a new code.',
+            'Disconnect',
+            () => actions.leave(),
+          )
+        }
+      />
+    );
+  }
+
+  const myLeft = d.myTotal - d.myCount;
+  const theirLeft = d.partnerTotal - d.partnerCount;
   const status =
-    total === 0
+    habits.length === 0
       ? 'Pick your first habit to begin'
-      : d.info.todayComplete
-        ? 'Day secured. See you tomorrow.'
-        : myLeft === 0
-          ? `You’re done. Waiting for ${partner.name}.`
-          : theirLeft === 0
-            ? `${partner.name} is done. Your turn.`
-            : `${myLeft} left for you · ${theirLeft} left for ${partner.name}`;
+      : d.due.length === 0
+        ? 'Nothing due today. Rest.'
+        : d.info.todayComplete
+          ? 'Day secured. See you tomorrow.'
+          : myLeft === 0
+            ? `You’re done. Waiting for ${partner.name}.`
+            : theirLeft === 0
+              ? `${partner.name} is done. Your turn.`
+              : `${myLeft} left for you · ${theirLeft} left for ${partner.name}`;
 
   const modal = ui.modals[0];
   const now = new Date();
   const dateLabel = `${DAYS[now.getDay()]} · ${now.getDate()} ${MONTHS[now.getMonth()]}`;
-  const firstTime = total > 0 && d.myCount === 0 && !d.info.todayComplete;
+  const firstTime = d.due.length > 0 && d.myCount === 0 && !d.info.todayComplete;
 
   return (
     <View style={styles.root} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
@@ -91,18 +152,11 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
               <Micro style={{ marginTop: 6 }}>{dateLabel}</Micro>
             </View>
             <Pressable
-              onPress={() =>
-                confirm(
-                  `Disconnect from ${partner.name}?`,
-                  'You will leave this shared streak and cannot rejoin without a new code.',
-                  'Disconnect',
-                  () => actions.leave(),
-                )
-              }
+              onPress={() => setView({ kind: 'notifications' })}
               hitSlop={12}
               style={styles.menu}
               accessibilityRole="button"
-              accessibilityLabel={`Disconnect from ${partner.name}`}
+              accessibilityLabel="Notifications and settings"
             >
               <Text style={styles.menuText}>···</Text>
             </Pressable>
@@ -120,42 +174,52 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
               <View style={styles.colHead}>
                 <View style={[styles.dot, { backgroundColor: myColor }]} />
                 <Micro color={colors.text}>You</Micro>
-                <Micro color={myColor} style={styles.count}>{d.myCount}/{total}</Micro>
+                <Micro color={myColor} style={styles.count}>{d.myCount}/{d.myTotal}</Micro>
               </View>
               <View style={[styles.colHead, { justifyContent: 'flex-end' }]}>
-                <Micro color={partnerColor} style={styles.count}>{d.partnerCount}/{total}</Micro>
+                <Micro color={partnerColor} style={styles.count}>{d.partnerCount}/{d.partnerTotal}</Micro>
                 <Micro color={colors.text}>{partner.name}</Micro>
                 <View style={[styles.dot, { backgroundColor: partnerColor }]} />
               </View>
             </View>
             <View style={styles.headRule} />
 
-            {habits.map((h, i) => (
-              <HabitRow
-                key={h.id}
-                index={i}
-                habit={h}
-                mine={d.doneToday.mine.has(h.id)}
-                partner={d.doneToday.theirs.has(h.id)}
-                myColor={myColor}
-                partnerColor={partnerColor}
-                partnerName={partner.name}
-                last={i === total - 1 && !canAdd && !editing}
-                editing={editing}
-                onComplete={() => actions.complete(h)}
-                onUndo={() => confirm('Undo this check?', `“${h.title}” will be open again for today.`, 'Undo', () => actions.undo(h))}
-                onRemove={() =>
-                  confirm(`Remove “${h.title}”?`, `It disappears for both of you. Your streak history stays.`, 'Remove', () => actions.removeHabit(h.id))
-                }
-              />
-            ))}
+            {rows.map((h, i) => {
+              const who = requiredUids(h, uids);
+              const resting = editing && !appliesOn(h, today);
+              return (
+                <View key={h.id} style={resting ? styles.resting : undefined}>
+                  <HabitRow
+                    index={i}
+                    habit={h}
+                    mine={d.progress.mine.get(h.id) ?? 0}
+                    theirs={d.progress.theirs.get(h.id) ?? 0}
+                    mineRequired={who.includes(me.uid) && !resting}
+                    theirsRequired={who.includes(partner.uid) && !resting}
+                    myColor={myColor}
+                    partnerColor={partnerColor}
+                    partnerName={partner.name}
+                    last={i === rows.length - 1 && !canAdd && !editing}
+                    editing={editing}
+                    onStep={() => actions.step(h)}
+                    onUndo={() => actions.undo(h)}
+                    onEdit={() => setView({ kind: 'editor', habit: h })}
+                  />
+                </View>
+              );
+            })}
 
-            {total === 0 && (
+            {habits.length === 0 && (
               <View style={styles.starter}>
-                <Text style={styles.starterText}>Tap one to start. You can change it anytime, and {partner.name} sees it too.</Text>
+                <Text style={styles.starterText}>Tap one to start, then set its plan. {partner.name} sees it too.</Text>
                 <View style={styles.chips}>
                   {SUGGESTED_HABITS.map((n) => (
-                    <Pressable key={n} onPress={() => submit(n)} style={styles.chip} accessibilityRole="button">
+                    <Pressable
+                      key={n}
+                      onPress={() => setView({ kind: 'editor', habit: null })}
+                      style={styles.chip}
+                      accessibilityRole="button"
+                    >
                       <Text style={styles.chipText}>{n}</Text>
                     </Pressable>
                   ))}
@@ -163,45 +227,29 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
               </View>
             )}
 
-            {adding && canAdd ? (
-              <View style={styles.addForm}>
-                <TextInput
-                  value={title}
-                  onChangeText={setTitle}
-                  placeholder="e.g. Morning Run"
-                  placeholderTextColor={colors.textFaint}
-                  maxLength={24}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={() => submit()}
-                  style={styles.input}
-                  accessibilityLabel="Habit name"
-                />
-                <Pressable onPress={() => submit()} disabled={!title.trim()} style={[styles.addBtn, !title.trim() && { opacity: 0.4 }]} accessibilityRole="button">
-                  <Text style={styles.addBtnText}>Add</Text>
+            <View style={styles.footer}>
+              {canAdd ? (
+                <Pressable
+                  onPress={() => setView({ kind: 'editor', habit: null })}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                >
+                  <Micro color={colors.gold}>+ Add habit</Micro>
                 </Pressable>
-              </View>
-            ) : (
-              <View style={styles.footer}>
-                {canAdd ? (
-                  <Pressable onPress={() => { setAdding(true); setEditing(false); }} hitSlop={10} accessibilityRole="button">
-                    <Micro color={colors.gold}>+ Add habit</Micro>
-                  </Pressable>
-                ) : (
-                  <Micro>{MAX_HABITS} of {MAX_HABITS} habits</Micro>
-                )}
-                {total > 0 && (
-                  <Pressable onPress={() => setEditing((e) => !e)} hitSlop={10} accessibilityRole="button">
-                    <Micro>{editing ? 'Done' : 'Edit'}</Micro>
-                  </Pressable>
-                )}
-              </View>
-            )}
+              ) : (
+                <Micro>{MAX_HABITS} of {MAX_HABITS} habits</Micro>
+              )}
+              {habits.length > 0 && (
+                <Pressable onPress={() => setEditing((e) => !e)} hitSlop={10} accessibilityRole="button">
+                  <Micro>{editing ? 'Done' : 'Edit'}</Micro>
+                </Pressable>
+              )}
+            </View>
           </GlassCard>
         </Reveal>
 
         {firstTime && !editing && (
-          <Text style={styles.hint}>Press and hold your ring for a second to check it off.</Text>
+          <Text style={styles.hint}>Press and hold your ring for a second. Hold a full one to reopen it.</Text>
         )}
 
         <Reveal delay={400} style={{ marginTop: 18 }}>
@@ -242,16 +290,13 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3 },
   count: { letterSpacing: 1.6 },
   headRule: { height: 1, backgroundColor: colors.hairlineSoft, marginHorizontal: 14 },
+  resting: { opacity: 0.45 },
   starter: { padding: 20 },
   starterText: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, color: colors.textMuted, textAlign: 'center', marginBottom: 16 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   chip: { borderWidth: 1, borderColor: alpha(colors.gold, 0.4), backgroundColor: alpha(colors.gold, 0.06), borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
   chipText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 1, color: colors.text },
   footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 18, borderTopWidth: 1, borderTopColor: colors.hairlineSoft },
-  addForm: { flexDirection: 'row', gap: 10, padding: 14, borderTopWidth: 1, borderTopColor: colors.hairlineSoft },
-  input: { flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.glass, paddingHorizontal: 14, color: colors.text, fontFamily: fonts.sans, fontSize: 14 },
-  addBtn: { height: 46, paddingHorizontal: 20, borderRadius: 999, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: alpha(colors.gold, 0.5), backgroundColor: alpha(colors.gold, 0.08) },
-  addBtnText: { fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: colors.text },
   hint: { marginTop: 14, textAlign: 'center', fontFamily: fonts.sans, fontSize: 12, color: colors.textFaint },
   pulse: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, height: 54, borderRadius: 999, borderWidth: 1, borderColor: alpha(colors.terracotta, 0.35), backgroundColor: alpha(colors.terracotta, 0.05) },
   pulseText: { fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: colors.text },

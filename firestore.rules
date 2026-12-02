@@ -27,8 +27,17 @@ service cloud.firestore {
 
       allow create: if signedIn() && request.resource.data.members == [request.auth.uid];
 
+      // Nobody may write a push token into someone else's slot.
+      function tokensUntouchedOrMine() {
+        return !('tokens' in request.resource.data)
+          || request.resource.data.tokens
+               .diff(resource.data.get('tokens', {}))
+               .affectedKeys()
+               .hasOnly([request.auth.uid]);
+      }
+
       // Members can update; a newcomer can take the single empty seat (and nothing else).
-      allow update: if isMember()
+      allow update: if (isMember() && tokensUntouchedOrMine())
         || (signedIn()
             && resource.data.members.size() == 1
             && request.resource.data.members.size() == 2
@@ -44,8 +53,11 @@ service cloud.firestore {
 
       match /completions/{id} {
         allow read: if memberOfParent();
-        // You can only write your own completions.
-        allow create, update: if memberOfParent() && request.resource.data.uid == request.auth.uid;
+        // You can only write your own completions, and a count is a positive number of steps.
+        allow create, update: if memberOfParent()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.count is number
+          && request.resource.data.count > 0;
         allow delete: if memberOfParent() && resource.data.uid == request.auth.uid;
       }
 

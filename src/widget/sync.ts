@@ -14,7 +14,11 @@ export async function pushToWidget(snap: Snapshot | null): Promise<void> {
     const current = snap ?? (await loadSnapshot());
     await requestWidgetUpdate({
       widgetName: 'Togethr',
-      renderWidget: () => React.createElement(TogethrWidget, { snap: current }),
+      renderWidget: (info) =>
+        React.createElement(TogethrWidget, {
+          snap: current,
+          size: info ? { width: info.width, height: info.height } : undefined,
+        }),
     });
   } catch {
     /* the widget is a nicety, never break the app for it */

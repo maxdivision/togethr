@@ -2,9 +2,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as feel from '../lib/haptics';
 import { PROMPTS } from '../data/content';
-import { MIN, SYNC_WINDOW_MIN, type Backend, type Completion, type Habit, type PairState } from '../domain/models';
+import { syncReminders } from '../lib/reminders';
+import {
+  appliesOn,
+  requiredUids,
+  MIN,
+  SYNC_WINDOW_MIN,
+  type Backend,
+  type Completion,
+  type Habit,
+  type HabitDraft,
+  type PairState,
+} from '../domain/models';
 import { buildSnapshot } from '../domain/snapshot';
-import { computeStreak, isoDate } from '../domain/streak';
+import { computeStreak, isDone, isoDate, progressOf } from '../domain/streak';
 import { pushToWidget } from '../widget/sync';
 import type { Banner, Modal, ModalInput, PulseFx, Toast } from './types';
 
@@ -12,6 +23,8 @@ const SEEN_KEY = 'duo.seen.v1';
 const PULSE_COOLDOWN_MS = 6000;
 
 const ckey = (c: Completion) => `${c.date}|${c.habitId}|${c.uid}`;
+/** A step forward is new when the count grew, not only when the row appeared. */
+const cstate = (c: Completion) => `${ckey(c)}|${c.count}`;
 
 /** Re-render when the device date changes (midnight) without any user action. */
 function useToday(): string {
@@ -30,26 +43,38 @@ function useToday(): string {
 export function useDuo(pair: PairState, backend: Backend) {
   const today = useToday();
   const { me, partner, habits, completions } = pair;
+  const uids = useMemo<[string, string]>(() => [me.uid, partner.uid], [me.uid, partner.uid]);
 
-  const info = useMemo(
-    () => computeStreak(today, habits, [me.uid, partner.uid], completions),
-    [today, habits, me.uid, partner.uid, completions],
-  );
+  const info = useMemo(() => computeStreak(today, habits, uids, completions), [today, habits, uids, completions]);
 
-  const doneToday = useMemo(() => {
-    const mine = new Set<string>();
-    const theirs = new Set<string>();
-    for (const c of completions) {
-      if (c.date !== today) continue;
-      (c.uid === me.uid ? mine : theirs).add(c.habitId);
+  /** Only what the plan asks for today: a habit set to Mon–Fri is simply absent on Sunday. */
+  const due = useMemo(() => habits.filter((h) => appliesOn(h, today)), [habits, today]);
+
+  const progress = useMemo(() => {
+    const mine = new Map<string, number>();
+    const theirs = new Map<string, number>();
+    for (const h of due) {
+      mine.set(h.id, progressOf(completions, h.id, me.uid, today));
+      theirs.set(h.id, progressOf(completions, h.id, partner.uid, today));
     }
     return { mine, theirs };
-  }, [completions, today, me.uid]);
+  }, [completions, due, today, me.uid, partner.uid]);
+
+  const mineDue = useMemo(() => due.filter((h) => requiredUids(h, uids).includes(me.uid)), [due, uids, me.uid]);
+  const theirsDue = useMemo(() => due.filter((h) => requiredUids(h, uids).includes(partner.uid)), [due, uids, partner.uid]);
+
+  const myCount = mineDue.filter((h) => (progress.mine.get(h.id) ?? 0) >= h.target).length;
+  const partnerCount = theirsDue.filter((h) => (progress.theirs.get(h.id) ?? 0) >= h.target).length;
 
   // Keep the home-screen widget in step with what this screen shows.
   useEffect(() => {
     pushToWidget(buildSnapshot(pair, today));
   }, [pair, today]);
+
+  // Hand the plan's reminder times to the phone's own scheduler, so they arrive app-closed.
+  useEffect(() => {
+    void syncReminders(habits, me.uid, partner.uid);
+  }, [habits, me.uid, partner.uid]);
 
   // ---- transient UI --------------------------------------------------------------------------------
 
@@ -103,7 +128,6 @@ export function useDuo(pair: PairState, backend: Backend) {
   // ---- react to real changes ------------------------------------------------------------------------
 
   const seen = useRef<Set<string>>(new Set());
-  const seenLoaded = useRef(false);
   const prev = useRef<PairState | null>(null);
   const mountedAt = useRef(Date.now());
 
@@ -112,10 +136,7 @@ export function useDuo(pair: PairState, backend: Backend) {
       .then((raw) => {
         if (raw) (JSON.parse(raw) as string[]).forEach((k) => seen.current.add(k));
       })
-      .catch(() => {})
-      .finally(() => {
-        seenLoaded.current = true;
-      });
+      .catch(() => {});
   }, []);
 
   const markSeen = useCallback((k: string) => {
@@ -142,35 +163,48 @@ export function useDuo(pair: PairState, backend: Backend) {
 
     if (!before) return; // first snapshot: nothing is "new"
 
-    const beforeKeys = new Set(before.completions.map(ckey));
-    const added = pair.completions.filter((c) => !beforeKeys.has(ckey(c)) && c.date === today);
+    const beforeStates = new Set(before.completions.map(cstate));
+    const changed = pair.completions.filter((c) => !beforeStates.has(cstate(c)) && c.date === today);
 
-    for (const c of added) {
+    for (const c of changed) {
       const habit = pair.habits.find((h) => h.id === c.habitId);
       if (!habit) continue;
+      const finished = c.count >= habit.target;
 
-      if (c.uid === partner.uid) {
+      if (c.uid === partner.uid && finished) {
         feel.soft();
         showBanner(`${partner.name} completed “${habit.title}”`);
       }
 
+      if (!finished) continue;
+      const bothRequired = requiredUids(habit, uids).length === 2;
+      if (!bothRequired) continue;
+
       const mine = pair.completions.find((x) => x.habitId === c.habitId && x.uid === me.uid && x.date === today);
       const theirs = pair.completions.find((x) => x.habitId === c.habitId && x.uid === partner.uid && x.date === today);
-      if (mine && theirs) {
+      if (
+        mine &&
+        theirs &&
+        isDone([mine], habit, me.uid, today) &&
+        isDone([theirs], habit, partner.uid, today)
+      ) {
         const minutes = Math.max(1, Math.round(Math.abs(mine.at - theirs.at) / MIN));
         const k = `sync|${today}|${habit.id}`;
         if (minutes <= SYNC_WINDOW_MIN && !seen.current.has(k)) {
           markSeen(k);
-          later(() => {
-            feel.resonance();
-            showModal({ kind: 'sync', minutes, habit: habit.title }, 6500);
-          }, c.uid === me.uid ? 700 : 450);
+          later(
+            () => {
+              feel.resonance();
+              showModal({ kind: 'sync', minutes, habit: habit.title }, 6500);
+            },
+            c.uid === me.uid ? 700 : 450,
+          );
         }
       }
     }
 
     // The whole day just closed: streak grew. Every third day a sealed card arrives.
-    const beforeInfo = computeStreak(today, before.habits, [me.uid, partner.uid], before.completions);
+    const beforeInfo = computeStreak(today, before.habits, uids, before.completions);
     if (!beforeInfo.todayComplete && info.todayComplete) {
       later(() => flashToast(`Day secured · ${info.streak} ${info.streak === 1 ? 'day' : 'days'} in harmony`), 1100);
       const k = `env|${today}`;
@@ -196,10 +230,23 @@ export function useDuo(pair: PairState, backend: Backend) {
     [flashToast],
   );
 
-  const complete = useCallback(
+  /** One step of a counted habit, or the whole thing for a plain check. */
+  const step = useCallback(
     (habit: Habit) => {
-      flashToast(`${habit.title} · complete`);
-      return run(() => backend.setCompleted(habit.id, isoDate(), true));
+      const now = Math.min(habit.target, (progress.mine.get(habit.id) ?? 0) + 1);
+      if (now >= habit.target) flashToast(`${habit.title} · complete`);
+      else flashToast(`${habit.title} · ${now} of ${habit.target}`);
+      return run(() => backend.setProgress(habit.id, isoDate(), now));
+    },
+    [backend, flashToast, progress.mine, run],
+  );
+
+  /** Clears today for this habit. No dialog: a one-second hold is the confirmation. */
+  const undo = useCallback(
+    (habit: Habit) => {
+      feel.soft();
+      flashToast(`${habit.title} · reopened`);
+      return run(() => backend.setProgress(habit.id, isoDate(), 0));
     },
     [backend, flashToast, run],
   );
@@ -218,26 +265,30 @@ export function useDuo(pair: PairState, backend: Backend) {
     return sendPulse();
   }, [sendPulse]);
 
-  const undo = useCallback(
-    (habit: Habit) => run(() => backend.setCompleted(habit.id, isoDate(), false)),
+  const addHabit = useCallback((draft: HabitDraft) => run(() => backend.addHabit(draft)), [backend, run]);
+  const updateHabit = useCallback(
+    (id: string, draft: HabitDraft) => run(() => backend.updateHabit(id, draft)),
     [backend, run],
   );
-
-  const addHabit = useCallback((title: string, detail: string) => run(() => backend.addHabit(title, detail)), [backend, run]);
   const removeHabit = useCallback((id: string) => run(() => backend.removeHabit(id)), [backend, run]);
   const leave = useCallback(() => run(() => backend.leavePair()), [backend, run]);
 
-  const total = habits.length;
-  const closed = habits.filter((h) => doneToday.mine.has(h.id)).length + habits.filter((h) => doneToday.theirs.has(h.id)).length;
+  const closed = myCount + partnerCount;
+  const totalSlots = mineDue.length + theirsDue.length;
 
   return {
     info,
-    doneToday,
-    fraction: total ? closed / (total * 2) : 0,
-    myCount: habits.filter((h) => doneToday.mine.has(h.id)).length,
-    partnerCount: habits.filter((h) => doneToday.theirs.has(h.id)).length,
-    partnerOpen: habits.some((h) => !doneToday.theirs.has(h.id)),
+    due,
+    progress,
+    mineDue,
+    theirsDue,
+    fraction: totalSlots ? closed / totalSlots : 0,
+    myCount,
+    partnerCount,
+    myTotal: mineDue.length,
+    partnerTotal: theirsDue.length,
+    partnerOpen: partnerCount < theirsDue.length,
     ui: { banner, toast, modals, pulseFx, pulseCooling },
-    actions: { complete, undo, sendPulse, answerBanner, addHabit, removeHabit, leave, dismissModal },
+    actions: { step, undo, sendPulse, answerBanner, addHabit, updateHabit, removeHabit, leave, dismissModal },
   };
 }
