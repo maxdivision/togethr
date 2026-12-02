@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.togethr.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0E0E10",
         "foregroundImage": "./assets/android-icon-foreground.png",

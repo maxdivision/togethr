@@ -20,7 +20,14 @@ server, and survive a reboot. Set them per habit: *Edit > Edit plan > Reminders*
 required beyond allowing notifications once.
 
 **Partner pushes** (your partner finished a habit, or nudged you). These travel phone → Expo push
-service → FCM → the other phone, so Android needs FCM credentials **on the Expo project**:
+service → FCM → the other phone. Two separate things must be in place, and missing either one means
+nothing is ever delivered:
+
+**(a) The app must be able to register with FCM.** `android.googleServicesFile` in `app.json` points
+at `google-services.json`; without that line the file never reaches the Android build and the phone
+cannot get an FCM token at all, whatever else is configured.
+
+**(b) Expo must be allowed to send on your behalf** — FCM credentials on the Expo project:
 
 1. Firebase console > Project settings > **Service accounts** > *Generate new private key* (a `.json`).
 2. In the project folder: `npx eas credentials` > Android > the build profile > **FCM V1** >
@@ -28,9 +35,16 @@ service → FCM → the other phone, so Android needs FCM credentials **on the E
 3. Google Cloud console for the same project: make sure **Firebase Cloud Messaging API (V1)** is enabled.
 4. Rebuild and reinstall the APK, open the app on both phones once (that registers the tokens).
 
-Without step 1–3 Expo answers every send with `MismatchSenderId` or `InvalidCredentials` and nothing
-is delivered. The app no longer hides that: *··· > Notifications* shows permission, this phone's
-token, whether the token reached your partner, and the exact error of the last push that was sent.
+Without (b) Expo answers every send with `MismatchSenderId` or `InvalidCredentials` and nothing is
+delivered. The app no longer hides any of this: *··· > Notifications* shows permission, whether exact
+alarms are allowed, this phone's token, whether your partner's phone has registered, and a **Send a
+test nudge** button that reports exactly what the push service answered.
+
+Scheduled reminders also depend on Android's exact-alarm permission. Android 14 and later deny it to
+newly installed apps, and without it the system delivers scheduled notifications "at an approximate
+time", which on a sleeping phone can be hours. `SCHEDULE_EXACT_ALARM` is declared and the app asks
+for it from the Notifications screen; reminders are scheduled with `delivery: 'alarmClock'` by
+default, which Android downgrades by itself when the permission is missing.
 
 ## Run / build
 - `npm install && npx expo start` (Expo Go on both phones), or

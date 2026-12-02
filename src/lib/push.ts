@@ -92,6 +92,50 @@ export async function ensurePush(ask = true): Promise<PushState> {
   }
 }
 
+export type ExactAlarmState = {
+  /** Android may schedule this app's alarms at the exact minute. */
+  granted: boolean;
+  /** The system settings screen can still be opened to ask for it. */
+  canAskAgain: boolean;
+  /** Not an Android question at all (web). */
+  relevant: boolean;
+};
+
+/**
+ * Android 14 and later deny SCHEDULE_EXACT_ALARM to newly installed apps by default, and without it
+ * every scheduled notification is delivered "at an approximate time" — which on a phone in doze can
+ * mean hours, or not until the person next unlocks it. This is the single most common reason a
+ * reminder "never arrived", so the app reports it rather than leaving people guessing.
+ */
+export async function exactAlarmState(): Promise<ExactAlarmState> {
+  if (Platform.OS !== 'android') return { granted: true, canAskAgain: false, relevant: false };
+  const get = (Notifications as Partial<typeof Notifications>).getExactAlarmPermissionsAsync;
+  if (!get) return { granted: false, canAskAgain: false, relevant: false };
+  try {
+    const res = await get();
+    return { granted: res.granted, canAskAgain: res.canAskAgain, relevant: true };
+  } catch {
+    return { granted: false, canAskAgain: false, relevant: true };
+  }
+}
+
+/**
+ * Opens the system screen where exact alarms can be allowed. Android restarts the app if the person
+ * revokes the permission there, in which case this promise never settles, so it is raced with a
+ * timeout and the state is read again afterwards.
+ */
+export async function requestExactAlarms(): Promise<ExactAlarmState> {
+  if (Platform.OS !== 'android') return { granted: true, canAskAgain: false, relevant: false };
+  const ask = (Notifications as Partial<typeof Notifications>).requestExactAlarmPermissionsAsync;
+  if (!ask) return exactAlarmState();
+  try {
+    await Promise.race([ask(), new Promise((r) => setTimeout(r, 60_000))]);
+  } catch {
+    /* not declared, or the screen could not be opened */
+  }
+  return exactAlarmState();
+}
+
 /** Scheduled notifications this phone is holding, for the diagnostics screen. */
 export async function scheduledCount(): Promise<number> {
   try {

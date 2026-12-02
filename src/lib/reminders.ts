@@ -156,20 +156,23 @@ export async function getEveningCheck(): Promise<string | null> {
 
 /**
  * Exact timing: schedules reminders as alarm-clock alarms, which Android never defers. Costs an
- * alarm icon in the status bar until each one fires, so it is off until the person turns it on.
+ * alarm icon in the status bar until each one fires. On by default, because the alternative is a
+ * reminder that may arrive hours late or not until the phone is next unlocked.
  */
 export async function getExactTiming(): Promise<boolean> {
   try {
-    return (await AsyncStorage.getItem(EXACT_KEY)) === '1';
+    // On by default: a reminder that arrives whenever the system feels like it is not a reminder.
+    // Without the exact-alarm permission Android downgrades it to 'bestEffort' on its own, so this
+    // can never make scheduling fail.
+    return (await AsyncStorage.getItem(EXACT_KEY)) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
 export async function setExactTiming(on: boolean): Promise<void> {
   try {
-    if (on) await AsyncStorage.setItem(EXACT_KEY, '1');
-    else await AsyncStorage.removeItem(EXACT_KEY);
+    await AsyncStorage.setItem(EXACT_KEY, on ? '1' : '0');
   } catch {
     /* ignore */
   }

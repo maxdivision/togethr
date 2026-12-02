@@ -205,4 +205,8 @@ export interface Backend {
   myUid(): Promise<string>;
   /** Result of the last push this phone sent, for the notification diagnostics screen. */
   lastPushReport(): PushReport | null;
+  /** Whether each side has a push token stored, so the screen can say who cannot be reached. */
+  pushStatus(): Promise<{ mine: boolean; partner: boolean }>;
+  /** Sends a real push to the partner and reports exactly what the push service answered. */
+  testPartnerPush(): Promise<PushReport>;
 }

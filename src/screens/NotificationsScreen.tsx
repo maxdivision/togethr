@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassCard, Micro } from '../components/primitives';
-import { ensurePush, scheduledCount, type PushState } from '../lib/push';
+import { ensurePush, exactAlarmState, requestExactAlarms, scheduledCount, type ExactAlarmState, type PushState } from '../lib/push';
 import {
   getEveningCheck,
   getExactTiming,
@@ -44,11 +44,15 @@ export function NotificationsScreen({
   const [saved, setSaved] = useState<'unknown' | 'yes' | 'no'>('unknown');
   const [scheduled, setScheduled] = useState(0);
   const [evening, setEvening] = useState<string | null>(null);
-  const [exact, setExact] = useState(false);
+  const [exact, setExact] = useState(true);
+  const [alarms, setAlarms] = useState<ExactAlarmState | null>(null);
   const [report, setReport] = useState<PushReport | null>(backend.lastPushReport());
   const [busy, setBusy] = useState(false);
   const [testSent, setTestSent] = useState(false);
   const [testProblem, setTestProblem] = useState<string | null>(null);
+  const [tokens, setTokens] = useState<{ mine: boolean; partner: boolean } | null>(null);
+  const [nudgeResult, setNudgeResult] = useState<PushReport | null>(null);
+  const [nudging, setNudging] = useState(false);
 
   const refresh = useCallback(
     async (ask: boolean) => {
@@ -66,7 +70,13 @@ export function NotificationsScreen({
       setScheduled(await scheduledCount());
       setEvening(await getEveningCheck());
       setExact(await getExactTiming());
+      setAlarms(await exactAlarmState());
       setReport(backend.lastPushReport());
+      try {
+        setTokens(await backend.pushStatus());
+      } catch {
+        setTokens(null);
+      }
       setBusy(false);
     },
     [backend],
@@ -117,6 +127,32 @@ export function NotificationsScreen({
           </Text>
           <Row label="Permission" value={permissionLabel(push)} ok={push?.permission === 'granted'} />
           <Row label="Scheduled" value={String(scheduled)} ok={scheduled > 0} />
+          {alarms?.relevant ? (
+            <Row label="Exact alarms" value={alarms.granted ? 'allowed' : 'not allowed'} ok={alarms.granted} />
+          ) : null}
+
+          {alarms?.relevant && !alarms.granted ? (
+            <>
+              <Text style={styles.problem}>
+                Android 14 and later switch this off for new apps. Without it your reminders are delivered “at an
+                approximate time”, which on a sleeping phone can mean hours late or not until you unlock it. This is
+                the usual reason a reminder never arrives.
+              </Text>
+              <Pressable
+                onPress={async () => {
+                  const next = await requestExactAlarms();
+                  setAlarms(next);
+                  setScheduled(await syncReminders(habits, myUid, partnerUid));
+                }}
+                style={styles.action}
+                accessibilityRole="button"
+              >
+                <Text style={styles.actionText}>
+                  {alarms.canAskAgain ? 'Allow exact alarms' : 'Open alarm settings'}
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
 
           <View style={styles.toggleRow}>
             <View style={{ flex: 1, paddingRight: 12 }}>
@@ -173,6 +209,13 @@ export function NotificationsScreen({
             value={saved === 'yes' ? 'yes' : saved === 'no' ? 'no' : '…'}
             ok={saved === 'yes'}
           />
+          {partnerUid ? (
+            <Row
+              label={`${partnerName}'s phone registered`}
+              value={tokens ? (tokens.partner ? 'yes' : 'not yet') : '…'}
+              ok={tokens ? tokens.partner : undefined}
+            />
+          ) : null}
           <Row
             label="Last push this phone sent"
             value={report ? (report.ok ? 'accepted' : 'failed') : 'none yet'}
@@ -181,6 +224,33 @@ export function NotificationsScreen({
 
           {push?.error ? <Text style={styles.problem}>{push.error}</Text> : null}
           {report && !report.ok ? <Text style={styles.problem}>{report.detail}</Text> : null}
+
+          {partnerUid ? (
+            <>
+              <Pressable
+                onPress={async () => {
+                  setNudging(true);
+                  setNudgeResult(null);
+                  const result = await backend.testPartnerPush();
+                  setNudgeResult(result);
+                  setReport(backend.lastPushReport());
+                  setNudging(false);
+                }}
+                disabled={nudging}
+                style={[styles.action, nudging && { opacity: 0.5 }]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.actionText}>{nudging ? 'Sending…' : `Send a test nudge to ${partnerName}`}</Text>
+              </Pressable>
+              {nudgeResult ? (
+                <Text style={nudgeResult.ok ? styles.note : styles.problem}>
+                  {nudgeResult.ok
+                    ? `Accepted by the push service. It should be on ${partnerName}'s phone now; if it is not, their phone blocked it.`
+                    : nudgeResult.detail}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
 
           {push?.permission === 'denied' ? (
             <Pressable onPress={() => Linking.openSettings()} style={styles.action} accessibilityRole="button">

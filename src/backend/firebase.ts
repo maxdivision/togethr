@@ -313,6 +313,27 @@ export class FirebaseBackend implements Backend {
     await updateDoc(this.pairRef(pairId), { [`tokens.${uid}`]: token });
   }
 
+  async pushStatus(): Promise<{ mine: boolean; partner: boolean }> {
+    const uid = await this.uid();
+    const pairId = await this.pairIdOf(uid);
+    const data = (await getDoc(this.pairRef(pairId))).data();
+    const tokens = (data?.tokens ?? {}) as Record<string, string | undefined>;
+    const partnerUid = ((data?.members ?? []) as string[]).find((m) => m !== uid);
+    return { mine: !!tokens[uid], partner: !!(partnerUid && tokens[partnerUid]) };
+  }
+
+  /** The one button that answers "would a nudge actually reach them?" without guessing. */
+  async testPartnerPush(): Promise<PushReport> {
+    const uid = await this.uid();
+    const pairId = await this.pairIdOf(uid);
+    await this.notifyPartner(pairId, uid, (name) => ({
+      title: `Test from ${name}`,
+      body: 'If you can read this, nudges work.',
+      data: { kind: 'test' },
+    }));
+    return this.report ?? { at: Date.now(), ok: false, detail: 'No result from the push service.' };
+  }
+
   /** Re-publishes the token kept on the user document into the pair, after pairing. */
   private async publishToken(): Promise<void> {
     try {

@@ -177,6 +177,12 @@ export class DevBackend implements Backend {
   lastPushReport(): PushReport | null {
     return null;
   }
+  async pushStatus() {
+    return { mine: false, partner: false };
+  }
+  async testPartnerPush(): Promise<PushReport> {
+    return { at: Date.now(), ok: false, detail: 'The test backend does not send real pushes.' };
+  }
   async leavePair() {
     this.mutate((w) => {
       const p = this.pairOf(w);
