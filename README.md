@@ -1,4 +1,4 @@
-# DUO (Expo, real two-phone version)
+# Togethr (Expo, real two-phone version)
 
 No demo data. Two phones pair with a 6-digit code, set their own habits, and sync through Firebase.
 

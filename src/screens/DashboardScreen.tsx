@@ -82,7 +82,7 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
         <Reveal>
           <View style={styles.header}>
             <View>
-              <Text style={styles.wordmark}>DUO</Text>
+              <Text style={styles.wordmark}>TOGETHR</Text>
               <Micro style={{ marginTop: 6 }}>{dateLabel}</Micro>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
@@ -258,9 +258,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   wordmark: {
     fontFamily: fonts.display,
-    fontSize: 27,
+    fontSize: 24,
     lineHeight: 30,
-    letterSpacing: 9,
+    letterSpacing: 6,
     color: colors.text,
   },
   harmony: {
