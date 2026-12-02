@@ -22,6 +22,8 @@ type Props = {
   /** Only your own ring can be held. */
   interactive?: boolean;
   onComplete?: () => void;
+  /** Tap on your own finished ring. */
+  onUndo?: () => void;
   /** Partner shared a photo moment that hasn't been viewed: gold ring until opened. */
   indicator?: boolean;
   /** Tap on a non-interactive ring (e.g. open the partner's photo moment). */
@@ -39,6 +41,7 @@ function HabitRingBase({
   done,
   interactive = false,
   onComplete,
+  onUndo,
   indicator = false,
   onPress,
   label,
@@ -132,10 +135,12 @@ function HabitRingBase({
     <Pressable
       onPressIn={startHold}
       onPressOut={endHold}
-      onPress={!interactive ? onPress : undefined}
-      disabled={!interactive && !onPress}
+      onPress={interactive ? (done ? onUndo : undefined) : onPress}
+      disabled={interactive ? false : !onPress}
       accessibilityRole="button"
-      accessibilityLabel={interactive ? `${label}, press and hold to complete` : label}
+      accessibilityLabel={interactive ? (done ? `${label}, done. Double tap to undo` : `${label}, press and hold to complete`) : label}
+      accessibilityActions={interactive && !done ? [{ name: 'activate', label: 'Complete' }] : undefined}
+      onAccessibilityAction={() => (interactive && !done ? onComplete?.() : undefined)}
     >
       <Animated.View style={[{ width: size, height: size }, scaleStyle]}>
         {/* rotated so the stroke starts at 12 o'clock */}

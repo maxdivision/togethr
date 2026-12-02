@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View,
+  BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Backdrop, GlassCard, Micro } from '../components/primitives';
@@ -132,6 +132,17 @@ export function PairingScreen({ backend }: { backend: Backend }) {
   const nameRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const codeRef = useRef(code);
   codeRef.current = code;
+
+  useEffect(() => {
+    if (step === 'welcome') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setStep('welcome');
+      setError('');
+      setCode('');
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
 
   const go = (s: Step) => {
     setStep(s);

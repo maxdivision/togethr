@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { PulseRipple, WarmGlow } from '../components/Atmosphere';
+import { PulseRipple } from '../components/Atmosphere';
 import { PartnerBanner, Toast } from '../components/Banner';
 import { HabitRow } from '../components/HabitRow';
 import { MysteryEnvelope } from '../components/MysteryEnvelope';
-import { GlassCard, Micro, Backdrop, Reveal } from '../components/primitives';
+import { Backdrop, GlassCard, Micro, Reveal } from '../components/primitives';
 import { StreakEmblem } from '../components/StreakEmblem';
 import { SyncModal } from '../components/SyncModal';
 import { SUGGESTED_HABITS } from '../data/content';
@@ -17,19 +17,21 @@ import { alpha, colors, fonts } from '../theme/tokens';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-const withCommas = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function confirm(title: string, message: string, okLabel: string, onOk: () => void) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) onOk();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: okLabel, style: 'destructive', onPress: onOk },
+  ]);
+}
 
 function HeartbeatGlyph({ color }: { color: string }) {
   return (
     <Svg width={22} height={14} viewBox="0 0 22 14">
-      <Path
-        d="M1 7h4l2-5 3 10 3-8 2 3h6"
-        stroke={color}
-        strokeWidth={1.4}
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <Path d="M1 7h4l2-5 3 10 3-8 2 3h6" stroke={color} strokeWidth={1.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -38,83 +40,92 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
   const insets = useSafeAreaInsets();
   const d = useDuo(pair, backend);
   const { habits, me, partner } = pair;
-  const ME = { name: me.name, color: me.colorIndex === 0 ? colors.terracotta : colors.sage };
-  const PARTNER = { name: partner.name, color: partner.colorIndex === 0 ? colors.terracotta : colors.sage };
-  const state = { ...d.ui, harmony: d.harmony, streak: d.info.streak, dimmed: d.info.atRest };
-  const actions = d.actions;
+  const myColor = me.colorIndex === 0 ? colors.terracotta : colors.sage;
+  const partnerColor = partner.colorIndex === 0 ? colors.terracotta : colors.sage;
+  const { ui, actions } = d;
   const [size, setSize] = useState({ w: 390, h: 844 });
   const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
-  const [detail, setDetail] = useState('');
 
-  const myDone = d.myCount;
-  const partnerDone = d.partnerCount;
-  const fraction = d.fraction;
-  const partnerOpen = d.partnerOpen && habits.length > 0;
-  const canAdd = habits.length < MAX_HABITS;
-  const submit = () => {
-    if (!title.trim()) return;
-    actions.addHabit(title, detail);
+  const total = habits.length;
+  const canAdd = total < MAX_HABITS;
+  const submit = (name = title) => {
+    if (!name.trim()) return;
+    actions.addHabit(name, '');
     setTitle('');
-    setDetail('');
+    setAdding(false);
   };
 
-  const modal = state.modals[0];
-  const today = new Date();
-  const dateLabel = `${DAYS[today.getDay()]} · ${today.getDate()} ${MONTHS[today.getMonth()]}`;
+  const myLeft = total - d.myCount;
+  const theirLeft = total - d.partnerCount;
+  const status =
+    total === 0
+      ? 'Pick your first habit to begin'
+      : d.info.todayComplete
+        ? 'Day secured. See you tomorrow.'
+        : myLeft === 0
+          ? `You’re done. Waiting for ${partner.name}.`
+          : theirLeft === 0
+            ? `${partner.name} is done. Your turn.`
+            : `${myLeft} left for you · ${theirLeft} left for ${partner.name}`;
+
+  const modal = ui.modals[0];
+  const now = new Date();
+  const dateLabel = `${DAYS[now.getDay()]} · ${now.getDate()} ${MONTHS[now.getMonth()]}`;
+  const firstTime = total > 0 && d.myCount === 0 && !d.info.todayComplete;
 
   return (
-    <View
-      style={styles.root}
-      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-    >
+    <View style={styles.root} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       <Backdrop />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingTop: insets.top + 14,
-          paddingBottom: insets.bottom + 140,
-          paddingHorizontal: 20,
-        }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: insets.bottom + 120, paddingHorizontal: 20 }}
       >
-        {/* header */}
         <Reveal>
           <View style={styles.header}>
             <View>
               <Text style={styles.wordmark}>TOGETHR</Text>
               <Micro style={{ marginTop: 6 }}>{dateLabel}</Micro>
             </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Micro>Harmony</Micro>
-              <Text style={styles.harmony}>{withCommas(state.harmony)}</Text>
-            </View>
+            <Pressable
+              onPress={() =>
+                confirm(
+                  `Disconnect from ${partner.name}?`,
+                  'You will leave this shared streak and cannot rejoin without a new code.',
+                  'Disconnect',
+                  () => actions.leave(),
+                )
+              }
+              hitSlop={12}
+              style={styles.menu}
+              accessibilityRole="button"
+              accessibilityLabel={`Disconnect from ${partner.name}`}
+            >
+              <Text style={styles.menuText}>···</Text>
+            </Pressable>
           </View>
         </Reveal>
 
-        {/* streak emblem */}
-        <Reveal delay={120} style={{ marginTop: 10 }}>
-          <StreakEmblem streak={state.streak} dimmed={state.dimmed} fraction={fraction} />
+        <Reveal delay={120} style={{ marginTop: 6 }}>
+          <StreakEmblem streak={d.info.streak} dimmed={d.info.atRest} fraction={d.fraction} />
+          <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
         </Reveal>
 
-        {/* dual dashboard */}
-        <Reveal delay={260} style={{ marginTop: 20 }}>
+        <Reveal delay={260} style={{ marginTop: 22 }}>
           <GlassCard>
             <View style={styles.cols}>
               <View style={styles.colHead}>
-                <View style={[styles.dot, { backgroundColor: ME.color }]} />
-                <Micro color={colors.text}>{ME.name}</Micro>
-                <Micro color={ME.color} style={styles.count}>
-                  {myDone}/{habits.length}
-                </Micro>
+                <View style={[styles.dot, { backgroundColor: myColor }]} />
+                <Micro color={colors.text}>You</Micro>
+                <Micro color={myColor} style={styles.count}>{d.myCount}/{total}</Micro>
               </View>
-              <Micro style={{ opacity: 0.7 }}>Today</Micro>
               <View style={[styles.colHead, { justifyContent: 'flex-end' }]}>
-                <Micro color={PARTNER.color} style={styles.count}>
-                  {partnerDone}/{habits.length}
-                </Micro>
-                <Micro color={colors.text}>{PARTNER.name}</Micro>
-                <View style={[styles.dot, { backgroundColor: PARTNER.color }]} />
+                <Micro color={partnerColor} style={styles.count}>{d.partnerCount}/{total}</Micro>
+                <Micro color={colors.text}>{partner.name}</Micro>
+                <View style={[styles.dot, { backgroundColor: partnerColor }]} />
               </View>
             </View>
             <View style={styles.headRule} />
@@ -126,179 +137,122 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
                 habit={h}
                 mine={d.doneToday.mine.has(h.id)}
                 partner={d.doneToday.theirs.has(h.id)}
-                myColor={ME.color}
-                partnerColor={PARTNER.color}
-                partnerName={PARTNER.name}
-                last={i === habits.length - 1}
+                myColor={myColor}
+                partnerColor={partnerColor}
+                partnerName={partner.name}
+                last={i === total - 1 && !canAdd && !editing}
                 editing={editing}
                 onComplete={() => actions.complete(h)}
-                onRemove={() => actions.removeHabit(h.id)}
+                onUndo={() => confirm('Undo this check?', `“${h.title}” will be open again for today.`, 'Undo', () => actions.undo(h))}
+                onRemove={() =>
+                  confirm(`Remove “${h.title}”?`, `It disappears for both of you. Your streak history stays.`, 'Remove', () => actions.removeHabit(h.id))
+                }
               />
             ))}
-            {habits.length === 0 && (
-              <Text style={styles.empty}>Add your first shared habit below. Both of you will see it.</Text>
-            )}
-          </GlassCard>
-        </Reveal>
 
-        <Reveal delay={330} style={{ marginTop: 16 }}>
-          <GlassCard style={{ padding: 18 }}>
-            <View style={styles.formHead}>
-              <Micro>{canAdd ? `Habits ${habits.length}/${MAX_HABITS}` : 'Four habits, fully set'}</Micro>
-              {habits.length > 0 && (
-                <Pressable onPress={() => setEditing((e) => !e)} hitSlop={10} accessibilityRole="button">
-                  <Micro color={colors.gold}>{editing ? 'Done' : 'Edit'}</Micro>
-                </Pressable>
-              )}
-            </View>
-            {canAdd && (
-              <>
+            {total === 0 && (
+              <View style={styles.starter}>
+                <Text style={styles.starterText}>Tap one to start. You can change it anytime, and {partner.name} sees it too.</Text>
+                <View style={styles.chips}>
+                  {SUGGESTED_HABITS.map((n) => (
+                    <Pressable key={n} onPress={() => submit(n)} style={styles.chip} accessibilityRole="button">
+                      <Text style={styles.chipText}>{n}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {adding && canAdd ? (
+              <View style={styles.addForm}>
                 <TextInput
                   value={title}
                   onChangeText={setTitle}
-                  placeholder="New habit, e.g. Morning Run"
+                  placeholder="e.g. Morning Run"
                   placeholderTextColor={colors.textFaint}
                   maxLength={24}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={() => submit()}
                   style={styles.input}
                   accessibilityLabel="Habit name"
                 />
-                <TextInput
-                  value={detail}
-                  onChangeText={setDetail}
-                  placeholder="Detail (optional), e.g. 06:30"
-                  placeholderTextColor={colors.textFaint}
-                  maxLength={24}
-                  style={styles.input}
-                  accessibilityLabel="Habit detail"
-                />
-                {habits.length === 0 && (
-                  <View style={styles.chips}>
-                    {SUGGESTED_HABITS.map((n) => (
-                      <Pressable key={n} onPress={() => setTitle(n)} style={styles.chip}>
-                        <Text style={styles.chipText}>{n}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-                <Pressable onPress={submit} disabled={!title.trim()} style={[styles.add, !title.trim() && { opacity: 0.4 }]} accessibilityRole="button">
-                  <Text style={styles.addText}>Add habit</Text>
+                <Pressable onPress={() => submit()} disabled={!title.trim()} style={[styles.addBtn, !title.trim() && { opacity: 0.4 }]} accessibilityRole="button">
+                  <Text style={styles.addBtnText}>Add</Text>
                 </Pressable>
-              </>
+              </View>
+            ) : (
+              <View style={styles.footer}>
+                {canAdd ? (
+                  <Pressable onPress={() => { setAdding(true); setEditing(false); }} hitSlop={10} accessibilityRole="button">
+                    <Micro color={colors.gold}>+ Add habit</Micro>
+                  </Pressable>
+                ) : (
+                  <Micro>{MAX_HABITS} of {MAX_HABITS} habits</Micro>
+                )}
+                {total > 0 && (
+                  <Pressable onPress={() => setEditing((e) => !e)} hitSlop={10} accessibilityRole="button">
+                    <Micro>{editing ? 'Done' : 'Edit'}</Micro>
+                  </Pressable>
+                )}
+              </View>
             )}
-            <Pressable onPress={actions.leave} hitSlop={8} style={{ marginTop: 18, alignSelf: 'center' }} accessibilityRole="button">
-              <Micro>Disconnect from {PARTNER.name}</Micro>
-            </Pressable>
           </GlassCard>
         </Reveal>
 
-        {/* pulse */}
-        <Reveal delay={400} style={{ marginTop: 16 }}>
-          {partnerOpen ? (
+        {firstTime && !editing && (
+          <Text style={styles.hint}>Press and hold your ring for a second to check it off.</Text>
+        )}
+
+        <Reveal delay={400} style={{ marginTop: 18 }}>
+          {d.partnerOpen ? (
             <Pressable
               onPress={() => actions.sendPulse()}
-              disabled={state.pulseCooling}
-              style={({ pressed }) => [
-                styles.pulse,
-                pressed && { backgroundColor: alpha(colors.terracotta, 0.12) },
-                state.pulseCooling && { opacity: 0.5 },
-              ]}
+              disabled={ui.pulseCooling}
+              style={({ pressed }) => [styles.pulse, pressed && { backgroundColor: alpha(colors.terracotta, 0.12) }, ui.pulseCooling && { opacity: 0.5 }]}
               accessibilityRole="button"
-              accessibilityLabel={`Send a pulse to ${PARTNER.name}`}
+              accessibilityLabel={`Send a pulse to ${partner.name}`}
             >
               <HeartbeatGlyph color={colors.terracotta} />
-              <Text style={styles.pulseText}>
-                {state.pulseCooling ? 'Pulse sent' : 'Send a pulse'}
-              </Text>
+              <Text style={styles.pulseText}>{ui.pulseCooling ? 'Pulse sent' : `Nudge ${partner.name}`}</Text>
             </Pressable>
-          ) : (
-            <Micro color={colors.gold} style={{ textAlign: 'center' }}>
-              Every ring is closed · the day is secured
-            </Micro>
-          )}
+          ) : null}
         </Reveal>
       </ScrollView>
 
-      <PulseRipple fx={state.pulseFx} width={size.w} height={size.h} />
-      <WarmGlow pulse={state.warmth} />
-      <PartnerBanner banner={state.banner} top={insets.top + 8} color={PARTNER.color} onPress={actions.sendWarmth} />
-      <Toast toast={state.toast} bottom={insets.bottom + 100} />
+      <PulseRipple fx={ui.pulseFx} width={size.w} height={size.h} />
+      <PartnerBanner banner={ui.banner} top={insets.top + 8} color={partnerColor} onPress={actions.answerBanner} />
+      <Toast toast={ui.toast} bottom={insets.bottom + 100} />
 
-      <SyncModal
-        data={modal?.kind === 'sync' ? { minutes: modal.minutes, habit: modal.habit } : null}
-        onClose={actions.dismissModal}
-      />
-      <MysteryEnvelope
-        data={modal?.kind === 'envelope' ? { id: modal.id, day: modal.day, prompt: modal.prompt } : null}
-        onClose={actions.dismissModal}
-      />
+      <SyncModal data={modal?.kind === 'sync' ? { minutes: modal.minutes, habit: modal.habit } : null} onClose={actions.dismissModal} />
+      <MysteryEnvelope data={modal?.kind === 'envelope' ? { id: modal.id, day: modal.day, prompt: modal.prompt } : null} onClose={actions.dismissModal} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  empty: { fontFamily: fonts.sans, fontSize: 12.5, lineHeight: 19, color: colors.textFaint, textAlign: 'center', padding: 24 },
-  formHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
-  input: {
-    height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.glass,
-    paddingHorizontal: 14, color: colors.text, fontFamily: fonts.sans, fontSize: 14, marginBottom: 10,
-  },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  chip: { borderWidth: 1, borderColor: colors.hairline, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
-  chipText: { fontFamily: fonts.sans, fontSize: 11, letterSpacing: 1, color: colors.textMuted },
-  add: { height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: alpha(colors.gold, 0.5), backgroundColor: alpha(colors.gold, 0.08) },
-  addText: { fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: colors.text },
-  root: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    backgroundColor: colors.bg,
-    overflow: 'hidden',
-  },
+  root: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: colors.bg, overflow: 'hidden' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  wordmark: {
-    fontFamily: fonts.display,
-    fontSize: 24,
-    lineHeight: 30,
-    letterSpacing: 6,
-    color: colors.text,
-  },
-  harmony: {
-    marginTop: 4,
-    fontFamily: fonts.displayLight,
-    fontSize: 26,
-    lineHeight: 28,
-    color: colors.text,
-    fontVariant: ['lining-nums'],
-  },
-  cols: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 14,
-  },
+  wordmark: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, letterSpacing: 6, color: colors.text },
+  menu: { paddingHorizontal: 6, paddingVertical: 2 },
+  menuText: { fontFamily: fonts.sans, fontSize: 22, letterSpacing: 2, color: colors.textMuted },
+  status: { marginTop: 6, textAlign: 'center', fontFamily: fonts.displayItalic, fontSize: 17, color: colors.textMuted },
+  cols: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 14 },
   colHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 96 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   count: { letterSpacing: 1.6 },
   headRule: { height: 1, backgroundColor: colors.hairlineSoft, marginHorizontal: 14 },
-  pulse: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    height: 54,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: alpha(colors.terracotta, 0.35),
-    backgroundColor: alpha(colors.terracotta, 0.05),
-  },
-  pulseText: {
-    fontFamily: fonts.sansMedium,
-    fontSize: 11,
-    letterSpacing: 3,
-    textTransform: 'uppercase',
-    color: colors.text,
-  },
+  starter: { padding: 20 },
+  starterText: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, color: colors.textMuted, textAlign: 'center', marginBottom: 16 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+  chip: { borderWidth: 1, borderColor: alpha(colors.gold, 0.4), backgroundColor: alpha(colors.gold, 0.06), borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  chipText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 1, color: colors.text },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 18, borderTopWidth: 1, borderTopColor: colors.hairlineSoft },
+  addForm: { flexDirection: 'row', gap: 10, padding: 14, borderTopWidth: 1, borderTopColor: colors.hairlineSoft },
+  input: { flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.glass, paddingHorizontal: 14, color: colors.text, fontFamily: fonts.sans, fontSize: 14 },
+  addBtn: { height: 46, paddingHorizontal: 20, borderRadius: 999, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: alpha(colors.gold, 0.5), backgroundColor: alpha(colors.gold, 0.08) },
+  addBtnText: { fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: colors.text },
+  hint: { marginTop: 14, textAlign: 'center', fontFamily: fonts.sans, fontSize: 12, color: colors.textFaint },
+  pulse: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, height: 54, borderRadius: 999, borderWidth: 1, borderColor: alpha(colors.terracotta, 0.35), backgroundColor: alpha(colors.terracotta, 0.05) },
+  pulseText: { fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: colors.text },
 });

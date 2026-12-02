@@ -21,20 +21,6 @@ function useToday(): string {
   return today;
 }
 
-/** Habits where both finished the same day within the sync window. */
-function syncedPairs(completions: Completion[]): number {
-  const byKey = new Map<string, number[]>();
-  for (const c of completions) {
-    const k = `${c.date}|${c.habitId}`;
-    byKey.set(k, [...(byKey.get(k) ?? []), c.at]);
-  }
-  let n = 0;
-  byKey.forEach((ats) => {
-    if (ats.length >= 2 && Math.abs(ats[0] - ats[1]) <= SYNC_WINDOW_MIN * MIN) n++;
-  });
-  return n;
-}
-
 /**
  * Everything the dashboard needs, derived from REAL data (no seed, no simulation), plus the moments
  * that real changes trigger: partner banner, "in sync", sealed card, incoming pulse.
@@ -58,8 +44,6 @@ export function useDuo(pair: PairState, backend: Backend) {
     return { mine, theirs };
   }, [completions, today, me.uid]);
 
-  const harmony = completions.length * 10 + syncedPairs(completions) * 20;
-
   // ---- transient UI --------------------------------------------------------------------------------
 
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -67,7 +51,6 @@ export function useDuo(pair: PairState, backend: Backend) {
   const [modals, setModals] = useState<Modal[]>([]);
   const [pulseFx, setPulseFx] = useState<PulseFx | null>(null);
   const [pulseCooling, setPulseCooling] = useState(false);
-  const [warmth, setWarmth] = useState(0);
 
   const seq = useRef(0);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -91,7 +74,7 @@ export function useDuo(pair: PairState, backend: Backend) {
   );
 
   const showBanner = useCallback(
-    (text: string, action = 'Tap to send warmth') => {
+    (text: string, action = 'Tap to send a pulse back') => {
       const id = ++seq.current;
       setBanner({ id, text, action });
       later(() => setBanner((b) => (b?.id === id ? null : b)), 5400);
@@ -223,12 +206,15 @@ export function useDuo(pair: PairState, backend: Backend) {
     return run(() => backend.sendPulse());
   }, [backend, later, pulseCooling, run]);
 
-  const sendWarmth = useCallback(() => {
-    feel.soft();
-    setWarmth((w) => w + 1);
+  const answerBanner = useCallback(() => {
     setBanner(null);
-    flashToast('Warmth sent');
-  }, [flashToast]);
+    return sendPulse();
+  }, [sendPulse]);
+
+  const undo = useCallback(
+    (habit: Habit) => run(() => backend.setCompleted(habit.id, isoDate(), false)),
+    [backend, run],
+  );
 
   const addHabit = useCallback((title: string, detail: string) => run(() => backend.addHabit(title, detail)), [backend, run]);
   const removeHabit = useCallback((id: string) => run(() => backend.removeHabit(id)), [backend, run]);
@@ -239,13 +225,12 @@ export function useDuo(pair: PairState, backend: Backend) {
 
   return {
     info,
-    harmony,
     doneToday,
     fraction: total ? closed / (total * 2) : 0,
     myCount: habits.filter((h) => doneToday.mine.has(h.id)).length,
     partnerCount: habits.filter((h) => doneToday.theirs.has(h.id)).length,
     partnerOpen: habits.some((h) => !doneToday.theirs.has(h.id)),
-    ui: { banner, toast, modals, pulseFx, pulseCooling, warmth },
-    actions: { complete, sendPulse, sendWarmth, addHabit, removeHabit, leave, dismissModal },
+    ui: { banner, toast, modals, pulseFx, pulseCooling },
+    actions: { complete, undo, sendPulse, answerBanner, addHabit, removeHabit, leave, dismissModal },
   };
 }

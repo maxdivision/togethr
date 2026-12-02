@@ -16,12 +16,13 @@ type Props = {
   last: boolean;
   editing: boolean;
   onComplete: () => void;
+  onUndo: () => void;
   onRemove: () => void;
 };
 
 /** [your ring]  01 · MORNING RUN · 06:30  [partner ring] */
 export function HabitRow({
-  index, habit, mine, partner, myColor, partnerColor, partnerName, last, editing, onComplete, onRemove,
+  index, habit, mine, partner, myColor, partnerColor, partnerName, last, editing, onComplete, onUndo, onRemove,
 }: Props) {
   const bothDone = mine && partner;
   const shimmer = (mine ? 1 : 0) + (partner ? 1 : 0);
@@ -30,7 +31,7 @@ export function HabitRow({
     <View style={[styles.row, !last && styles.divider]}>
       <ShimmerSweep trigger={shimmer} />
       <View style={styles.ringCol}>
-        <HabitRing color={myColor} done={mine} interactive onComplete={onComplete} label={habit.title} />
+        <HabitRing color={myColor} done={mine} interactive onComplete={onComplete} onUndo={onUndo} label={habit.title} />
       </View>
 
       <View style={styles.center}>

@@ -43,7 +43,7 @@ export function PartnerBanner({
     <Animated.View style={[styles.bannerWrap, { top }, a]} pointerEvents="box-none">
       <Pressable onPress={onPress} style={styles.banner} accessibilityLabel={`${shown.text}. ${shown.action}`}>
         <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(30,30,34,0.55)' }]} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(30,30,34,0.82)' }]} />
         <View style={[styles.dot, { backgroundColor: color }]} />
         <View style={{ flex: 1 }}>
           <Text style={styles.text} numberOfLines={1}>
