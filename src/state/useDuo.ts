@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as feel from '../lib/haptics';
-import { PROMPTS } from '../data/content';
+import { promptForDay } from '../data/content';
 import { syncReminders } from '../lib/reminders';
 import {
   appliesOn,
@@ -211,7 +211,8 @@ export function useDuo(pair: PairState, backend: Backend) {
       }
     }
 
-    // The whole day just closed: streak grew. Every third day a sealed card arrives.
+    // The whole day just closed: streak grew, and a sealed card arrives. The streak number picks
+    // it, so both phones open the same card.
     const beforeInfo = computeStreak(today, before.habits, uids, before.completions);
     if (!beforeInfo.todayComplete && info.todayComplete) {
       later(
@@ -219,10 +220,12 @@ export function useDuo(pair: PairState, backend: Backend) {
         1100,
       );
       const k = `env|${today}`;
-      if (info.streak % 3 === 0 && !seen.current.has(k)) {
+      if (!seen.current.has(k)) {
         markSeen(k);
-        const prompt = PROMPTS[(info.streak / 3 - 1) % PROMPTS.length];
-        later(() => showModal({ kind: 'envelope', day: info.streak, prompt }), 1700);
+        later(
+          () => showModal({ kind: 'envelope', day: info.streak, prompt: promptForDay(info.streak) }),
+          1700,
+        );
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

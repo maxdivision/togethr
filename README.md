@@ -54,6 +54,19 @@ scheduled notifications "at an approximate time", which on a sleeping phone can 
 with `delivery: 'alarmClock'` by default (Android downgrades that by itself when the permission is
 missing, so it can never break scheduling).
 
+## Cards
+
+Closing a day opens a sealed card: one small thing to do or ask that evening. There are 60 of them
+in `src/data/content.ts`, and the day's streak number picks which — never a random draw, because
+both phones have to land on the same card and nothing is synced for it.
+
+## Icons
+
+`assets/` is generated, not hand-drawn: `python3 scripts/make-icons.py` writes the launcher icon,
+both Android adaptive layers, the themed (monochrome) icon, the favicon and the splash mark from one
+definition, so they cannot drift apart. The mark is two overlapping rings, and the same two rings are
+pressed into the card's wax seal.
+
 ## Run / build
 - `npm install && npx expo start` (Expo Go on both phones), or
 - APK: `eas build -p android --profile preview` (profile in `eas.json`).

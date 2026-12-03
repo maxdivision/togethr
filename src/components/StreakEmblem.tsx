@@ -138,10 +138,13 @@ export function StreakEmblem({ streak, dimmed, fraction }: Props) {
     transform: [{ scale: 1 + 0.07 * Math.sin(Math.PI * bump.value) }],
   }));
 
-  const untilCard = 3 - (streak % 3);
+  // A card now arrives on every closed day, so the caption says what is left to do rather than
+  // counting down to one.
   const caption = dimmed
     ? 'A day was missed. Finish today and it starts again.'
-    : `A card for you two in ${untilCard} ${untilCard === 1 ? 'day' : 'days'}`;
+    : fraction >= 1
+      ? 'Today is closed. Your card is waiting.'
+      : 'A card for you two when today closes';
 
   return (
     <View style={styles.wrap}>
