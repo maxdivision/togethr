@@ -26,6 +26,10 @@ function's own runtime. No service-account key is downloaded or uploaded anywher
 organisation policy that blocks key creation does not get in the way. Sending from the server also
 survives the sender locking their phone a moment later, which a phone-to-phone send did not.
 
+Both kinds of habit are announced: a shared one says whose turn it is (or that you are both done,
+which the function checks rather than assumes), and a personal one says it was theirs alone, because
+telling someone it is their turn on a habit they do not owe would be a lie.
+
 Two things make it work:
 
 1. `android.googleServicesFile` in `app.json` (already set) puts `google-services.json` into the

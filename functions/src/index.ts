@@ -143,8 +143,6 @@ export const onCompletion = onDocumentWritten(
     const now = Number(after.count ?? 0);
     // Only the step that crosses the finish line, so a 5-glass day notifies once.
     if (now < target || was >= target) return;
-    // A personal habit is nobody else's to wait for.
-    if (habit?.scope === 'mine') return;
 
     const { members, names } = await recipient(pairId, after.uid);
     const toUid = members.find((m) => m !== after.uid);
@@ -157,7 +155,28 @@ export const onCompletion = onDocumentWritten(
 
     const who = names[after.uid] ?? 'Your partner';
     const what = habit?.title ?? 'a habit';
-    await send(pairId, toUid, token, `${who} finished ${what}`, 'Your turn. Hold your ring.', {
+
+    /**
+     * A personal habit is nobody else's to close, so it is still worth hearing about — that is the
+     * quiet support the pair is for — but telling someone it is their turn would be a lie. A shared
+     * one is owed by both, and the partner may already have closed it, in which case saying "your
+     * turn" is equally wrong; the mirror document is the only way to know.
+     */
+    let body: string;
+    if (habit?.scope === 'mine') {
+      body = 'Their own habit, closed for today.';
+    } else {
+      let theirs = 0;
+      if (after.date) {
+        const mirror = await db
+          .doc(`pairs/${pairId}/completions/${after.date}_${after.habitId}_${toUid}`)
+          .get();
+        theirs = Number((mirror.data() as { count?: number } | undefined)?.count ?? 0);
+      }
+      body = theirs >= target ? 'That is both of you. The day holds.' : 'Your turn. Hold your ring.';
+    }
+
+    await send(pairId, toUid, token, `${who} finished ${what}`, body, {
       kind: 'partner',
       pairId,
       habitId: after.habitId,
