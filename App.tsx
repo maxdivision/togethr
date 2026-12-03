@@ -7,6 +7,7 @@ import { DashboardScreen } from './src/screens/DashboardScreen';
 import { MessageScreen, PairingScreen } from './src/screens/SetupScreens';
 import { deviceToken, ensurePush } from './src/lib/push';
 import { clearReminders } from './src/lib/reminders';
+import { prime as primeSound } from './src/lib/sound';
 import { pushToWidget } from './src/widget/sync';
 import { useSession } from './src/state/useSession';
 import { useDuoFonts } from './src/theme/fonts';
@@ -43,6 +44,12 @@ function Root() {
       sub.remove();
     };
   }, [backend, paired]);
+
+  // Decode the cues up front: the first ring someone holds should not be the one that waits for a
+  // file to load.
+  useEffect(() => {
+    void primeSound();
+  }, []);
 
   // Leaving a pair clears the widget and every reminder this phone was holding.
   useEffect(() => {

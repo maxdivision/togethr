@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as feel from '../lib/haptics';
+import * as feel from '../lib/feel';
 import { promptForDay } from '../data/content';
 import { syncReminders } from '../lib/reminders';
 import {

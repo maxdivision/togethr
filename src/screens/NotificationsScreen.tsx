@@ -18,6 +18,7 @@ import {
   setExactTiming,
   syncReminders,
 } from '../lib/reminders';
+import { isOn as soundIsOn, play as playCue, setOn as setSoundOn } from '../lib/sound';
 import type { Backend, Habit, PushReport } from '../domain/models';
 import { alpha, colors, fonts } from '../theme/tokens';
 
@@ -52,6 +53,7 @@ export function NotificationsScreen({
   const [scheduled, setScheduled] = useState(0);
   const [exact, setExact] = useState(true);
   const [evening, setEvening] = useState<string | null>(null);
+  const [sound, setSound] = useState(soundIsOn());
   const [tokens, setTokens] = useState<{ mine: boolean; partner: boolean } | null>(null);
   const [delivery, setDelivery] = useState<PushReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,6 +69,7 @@ export function NotificationsScreen({
       setScheduled(await scheduledCount());
       setExact(await getExactTiming());
       setEvening(await getEveningCheck());
+      setSound(soundIsOn());
       try {
         setTokens(await backend.pushStatus());
         setDelivery((await backend.deliveryReports()).partner);
@@ -261,6 +264,27 @@ export function NotificationsScreen({
               />
             ))}
           </View>
+        </GlassCard>
+
+        {/* ---- sound ---- */}
+        <GlassCard style={styles.card}>
+          <Micro>Sound</Micro>
+          <Text style={styles.lead}>
+            Quiet cues: a tick while you hold a ring, a bell when one fills, a heartbeat for a nudge, and a chord for a
+            day you both closed. They follow the phone&apos;s silent switch and never pause what you are listening to.
+          </Text>
+          <Toggle
+            title="Play sound"
+            note="Vibration stays on either way."
+            on={sound}
+            onPress={async () => {
+              const next = !sound;
+              setSound(next);
+              await setSoundOn(next);
+              if (next) playCue('done');
+            }}
+          />
+          {sound ? <Action label="Hear the day close" onPress={() => playCue('together')} /> : null}
         </GlassCard>
 
         <Pressable onPress={onDisconnect} style={styles.danger} accessibilityRole="button">

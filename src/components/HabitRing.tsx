@@ -10,7 +10,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import * as feel from '../lib/haptics';
+import * as feel from '../lib/feel';
 import { alpha, colors, fonts, motion } from '../theme/tokens';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, Line, RadialGradient, Stop } from 'react-native-svg';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import * as feel from '../lib/haptics';
+import * as feel from '../lib/feel';
 import { Overlay } from './Overlay';
 import { Micro } from './primitives';
 import type { Prompt } from '../data/content';
@@ -85,7 +85,7 @@ export function MysteryEnvelope({ data, onClose }: { data: EnvelopeData | null; 
     feel.heartbeat();
     lift.value = withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.cubic) });
     flip.value = withTiming(1, { duration: 1500, easing: Easing.bezier(0.45, 0, 0.2, 1) });
-    setTimeout(() => feel.success(), 1100);
+    setTimeout(() => feel.reveal(), 1100);
   };
 
   const front = useAnimatedStyle(() => ({

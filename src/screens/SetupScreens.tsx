@@ -5,7 +5,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Backdrop, GlassCard, Micro } from '../components/primitives';
 import type { Backend } from '../domain/models';
-import * as feel from '../lib/haptics';
+import * as feel from '../lib/feel';
 import { alpha, colors, fonts } from '../theme/tokens';
 
 function Shell({ children, onBack }: { children: React.ReactNode; onBack?: () => void }) {
