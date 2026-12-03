@@ -16,12 +16,18 @@ export function Micro({
   children,
   color = colors.textFaint,
   style,
+  numberOfLines,
 }: {
   children: React.ReactNode;
   color?: string;
   style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
 }) {
-  return <Text style={[styles.micro, { color }, style]}>{children}</Text>;
+  return (
+    <Text style={[styles.micro, { color }, style]} numberOfLines={numberOfLines}>
+      {children}
+    </Text>
+  );
 }
 
 /** Frosted-glass surface: 4% white fill, 1px hairline, soft top sheen. */

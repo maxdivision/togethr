@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, Polygon, RadialGradient, Stop } from 'react-native-svg';
 import Animated, {
   Easing,
@@ -39,7 +39,7 @@ function Aura() {
   );
 }
 
-function Star({ size = 26 }: { size?: number }) {
+function Star({ size = 20 }: { size?: number }) {
   const c = size / 2;
   const k = size / 2;
   const pts = `${c},0 ${c + k * 0.22},${c - k * 0.22} ${size},${c} ${c + k * 0.22},${c + k * 0.22} ${c},${size} ${c - k * 0.22},${c + k * 0.22} 0,${c} ${c - k * 0.22},${c - k * 0.22}`;
@@ -50,29 +50,47 @@ function Star({ size = 26 }: { size?: number }) {
   );
 }
 
-/** "Both of you finished this within 12 minutes." */
+/** "One minute between you." — the gap reads better as its own sentence than as a clause. */
+function gap(minutes: number): string {
+  const n = Math.max(0, Math.round(minutes));
+  if (n === 0) return 'Within the same minute';
+  if (n === 1) return 'One minute between you';
+  return `${n} minutes between you`;
+}
+
+/** Shown when both of you closed the same shared habit at nearly the same time. */
 export function SyncModal({ data, onClose }: { data: SyncData | null; onClose: () => void }) {
   const last = useRef<SyncData | null>(data);
   if (data) last.current = data;
   const d = data ?? last.current;
+  const { width } = useWindowDimensions();
+
+  // The headline is the widest thing here; the card follows the screen so it never has to wrap.
+  const cardWidth = Math.min(320, Math.max(248, width - 56));
 
   return (
     <Overlay visible={!!data} onClose={onClose}>
       <View style={styles.wrap} pointerEvents="box-none">
         <Aura />
-        <Pressable onPress={onClose}>
-          <GlassCard strong style={styles.card} radius={30}>
-            <View style={styles.starRow}>
-              <Star />
-            </View>
-            <Text style={styles.title}>Same hour</Text>
-            <Micro color={colors.textMuted} style={styles.habit}>
-              {d?.habit}
-            </Micro>
-            <View style={styles.rule} />
-            <Text style={styles.body}>
-              You both finished this {d?.minutes} {d?.minutes === 1 ? 'minute' : 'minutes'} apart
+        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
+          <GlassCard strong style={[styles.card, { width: cardWidth }]} radius={30}>
+            <Star />
+            {!!d?.habit && (
+              <Micro color={colors.textMuted} style={styles.eyebrow} numberOfLines={1}>
+                {d.habit}
+              </Micro>
+            )}
+            <Text
+              style={styles.title}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
+              allowFontScaling={false}
+            >
+              Same hour
             </Text>
+            <View style={styles.rule} />
+            <Text style={styles.body}>{gap(d?.minutes ?? 0)}</Text>
           </GlassCard>
         </Pressable>
       </View>
@@ -84,40 +102,33 @@ const styles = StyleSheet.create({
   wrap: { alignItems: 'center', justifyContent: 'center' },
   aura: { position: 'absolute', width: 460, height: 460 },
   card: {
-    width: 296,
-    paddingVertical: 34,
-    paddingHorizontal: 26,
+    paddingTop: 28,
+    paddingBottom: 30,
+    paddingHorizontal: 24,
     alignItems: 'center',
     borderColor: alpha(colors.gold, 0.28),
     backgroundColor: 'rgba(24,24,27,0.95)',
   },
-  starRow: { height: 30, justifyContent: 'center' },
+  // The habit sits above the headline: it names what this is about before the moment lands.
+  eyebrow: { marginTop: 14 },
   title: {
-    marginTop: 8,
+    marginTop: 6,
+    alignSelf: 'stretch',
+    textAlign: 'center',
     fontFamily: fonts.display,
-    fontSize: 38,
-    lineHeight: 42,
-    letterSpacing: 5,
+    fontSize: 34,
+    lineHeight: 40,
+    letterSpacing: 3,
     textTransform: 'uppercase',
     color: colors.gold,
   },
-  habit: { marginTop: 8 },
-  rule: { width: 28, height: 1, backgroundColor: alpha(colors.gold, 0.4), marginVertical: 20 },
+  rule: { width: 28, height: 1, backgroundColor: alpha(colors.gold, 0.4), marginVertical: 18 },
   body: {
     fontFamily: fonts.displayItalic,
-    fontSize: 20,
-    lineHeight: 26,
+    fontSize: 19,
+    lineHeight: 25,
     textAlign: 'center',
     color: colors.text,
     fontVariant: ['lining-nums'],
-  },
-  pill: {
-    marginTop: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: alpha(colors.gold, 0.4),
-    backgroundColor: alpha(colors.gold, 0.08),
   },
 });

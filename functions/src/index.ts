@@ -18,7 +18,15 @@ import { logger } from 'firebase-functions';
 initializeApp();
 const db = getFirestore();
 
-const REGION = 'europe-west1';
+/**
+ * A Firestore trigger has to live in the same place as the database it watches, or the deploy is
+ * refused with "trigger location must match database location". The Firebase console shows the
+ * database's location under Firestore Database > ⚙ > Location; if it is not europe-west1, deploy with
+ * that location instead, e.g.
+ *
+ *   TOGETHR_FUNCTIONS_REGION=us-central1 npx firebase deploy --only functions
+ */
+const REGION = process.env.TOGETHR_FUNCTIONS_REGION ?? 'europe-west1';
 
 type PairDoc = {
   members?: string[];

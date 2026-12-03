@@ -10,6 +10,7 @@ const MUTED = '#8F8B84';
 const CARD = '#121214';
 const INSET = '#1C1C20';
 const EMPTY = '#2E2E34';
+const RULE = '#232329';
 
 export const NUDGE_ACTION = 'NUDGE';
 
@@ -18,13 +19,35 @@ const col = (c: string) => c as ColorProp;
 
 type Size = { width: number; height: number };
 
-/** Three honest layouts instead of one stretched one. */
-function pick(size?: Size): 'small' | 'medium' | 'large' {
+/**
+ * Two layouts, not three. The old middle size listed nothing and left a band of empty card between
+ * the streak and the footer; every size now shows the same thing, only more of it when there is room.
+ */
+function pick(size?: Size): 'small' | 'full' {
   const w = size?.width ?? 320;
   const h = size?.height ?? 110;
-  if (w < 180) return 'small';
-  if (h >= 200) return 'large';
-  return 'medium';
+  return w < 180 || h < 90 ? 'small' : 'full';
+}
+
+/** How many habit lines fit without the card having to stretch to hold them. */
+function capacity(size?: Size): number {
+  const h = size?.height ?? 110;
+  if (h >= 220) return 5;
+  if (h >= 160) return 4;
+  return 3;
+}
+
+function Dot({ on, color, size = 8 }: { on: boolean; color: string; size?: number }) {
+  return (
+    <FlexWidget
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: on ? col(color) : EMPTY,
+      }}
+    />
+  );
 }
 
 /** A filled pip per finished habit, a hollow one per habit still open. */
@@ -32,7 +55,7 @@ function Pips({ rows, who, color, max = 6 }: { rows: SnapHabit[]; who: 'mine' | 
   const mine = who === 'mine';
   const list = rows.filter((r) => (mine ? r.mineRequired : r.theirsRequired)).slice(0, max);
   if (list.length === 0) {
-    return <TextWidget text="—" style={{ fontSize: 12, color: MUTED }} />;
+    return <TextWidget text="—" style={{ fontSize: 11, color: MUTED }} />;
   }
   return (
     <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -43,10 +66,10 @@ function Pips({ rows, who, color, max = 6 }: { rows: SnapHabit[]; who: 'mine' | 
           <FlexWidget
             key={r.id}
             style={{
-              width: 10,
-              height: 10,
+              width: 9,
+              height: 9,
               borderRadius: 5,
-              marginRight: 6,
+              marginRight: 5,
               backgroundColor: done ? col(color) : started ? INSET : EMPTY,
             }}
           />
@@ -56,47 +79,20 @@ function Pips({ rows, who, color, max = 6 }: { rows: SnapHabit[]; who: 'mine' | 
   );
 }
 
-function PersonRow({
-  name,
-  done,
-  total,
-  color,
-  rows,
-  who,
-  compact,
-}: {
-  name: string;
-  done: number;
-  total: number;
-  color: string;
-  rows: SnapHabit[];
-  who: 'mine' | 'theirs';
-  compact?: boolean;
-}) {
+/**
+ * The streak reads as one line — "3 DAYS TOGETHER" — instead of a large numeral stacked over a
+ * caption. It costs half the height and stops the number floating alone in the corner.
+ */
+function Streak({ snap, accent }: { snap: Snapshot | null; accent: string }) {
   return (
-    <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', marginTop: compact ? 6 : 8 }}>
-      <FlexWidget style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: col(color), marginRight: 8 }} />
-      {!compact ? (
-        <TextWidget text={name} style={{ fontSize: 12, color: TEXT, width: 68 }} maxLines={1} />
-      ) : null}
-      <FlexWidget style={{ flex: 1 }}>
-        <Pips rows={rows} who={who} color={color} />
-      </FlexWidget>
-      <TextWidget text={`${done}/${total}`} style={{ fontSize: 11, color: MUTED }} />
-    </FlexWidget>
-  );
-}
-
-function Streak({ snap, accent, big }: { snap: Snapshot | null; accent: string; big: boolean }) {
-  return (
-    <FlexWidget style={{ alignItems: 'flex-start', justifyContent: 'center' }}>
+    <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
       <TextWidget
         text={snap ? String(snap.streak) : '–'}
-        style={{ fontSize: big ? 46 : 34, color: col(accent), fontWeight: '300' }}
+        style={{ fontSize: 26, color: col(accent), fontWeight: '300' }}
       />
       <TextWidget
         text={snap?.streak === 1 ? 'DAY TOGETHER' : 'DAYS TOGETHER'}
-        style={{ fontSize: 9, color: MUTED, letterSpacing: 1.5 }}
+        style={{ fontSize: 9, color: MUTED, letterSpacing: 1.4, marginLeft: 8 }}
         maxLines={1}
       />
     </FlexWidget>
@@ -110,17 +106,21 @@ function NudgeButton({ label }: { label: string }) {
       style={{
         backgroundColor: INSET,
         borderRadius: 999,
-        paddingHorizontal: 14,
-        paddingVertical: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <TextWidget text={label} style={{ fontSize: 10, color: GOLD, letterSpacing: 1.5 }} maxLines={1} />
+      <TextWidget text={label} style={{ fontSize: 10, color: GOLD, letterSpacing: 1.4 }} maxLines={1} />
     </FlexWidget>
   );
 }
 
+/**
+ * Content is packed from the top. `space-between` used to spread three blocks across whatever height
+ * the launcher gave the widget, which is what made a half-empty card look broken rather than roomy.
+ */
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <FlexWidget
@@ -129,10 +129,11 @@ function Shell({ children }: { children: React.ReactNode }) {
         height: 'match_parent',
         width: 'match_parent',
         backgroundColor: CARD,
-        borderRadius: 24,
-        padding: 14,
+        borderRadius: 22,
+        paddingHorizontal: 12,
+        paddingVertical: 11,
         flexDirection: 'column',
-        justifyContent: 'space-between',
+        justifyContent: 'flex-start',
       }}
     >
       {children}
@@ -140,9 +141,29 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
+function Rule() {
+  return <FlexWidget style={{ width: 'match_parent', height: 1, backgroundColor: RULE, marginTop: 9, marginBottom: 8 }} />;
+}
+
+/** One habit: your dot, the name, a count when it is a counted habit, their dot. */
+function HabitLine({ h, snap }: { h: SnapHabit; snap: Snapshot }) {
+  return (
+    <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent', marginBottom: 6 }}>
+      <Dot on={h.mineRequired && h.mine >= h.target} color={snap.myColor} />
+      <FlexWidget style={{ flex: 1, marginLeft: 8, marginRight: 8 }}>
+        <TextWidget text={h.title} style={{ fontSize: 12, color: TEXT }} maxLines={1} />
+      </FlexWidget>
+      {h.kind === 'count' ? (
+        <TextWidget text={`${h.mine}/${h.target}`} style={{ fontSize: 10, color: MUTED, marginRight: 8 }} maxLines={1} />
+      ) : null}
+      <Dot on={h.theirsRequired && h.theirs >= h.target} color={snap.partnerColor} />
+    </FlexWidget>
+  );
+}
+
 /**
- * Home-screen widget. Small: the streak and two rows of pips. Medium: names, pips, status and a
- * nudge. Large: every habit of the day listed, with both of your pips side by side.
+ * Home-screen widget. Small: the streak and two rows of pips. Everything larger: the streak, a nudge,
+ * and today's habits with a dot each side — yours on the left, theirs on the right.
  */
 export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Size }) {
   const layout = pick(size);
@@ -153,7 +174,11 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
     return (
       <Shell>
         <TextWidget text="TOGETHR" style={{ fontSize: 10, color: col(accent), letterSpacing: 3 }} />
-        <TextWidget text="Open the app to connect with your partner" style={{ fontSize: 13, color: MUTED }} maxLines={3} />
+        <TextWidget
+          text="Open the app to connect with your partner"
+          style={{ fontSize: 12, color: MUTED, marginTop: 8 }}
+          maxLines={3}
+        />
       </Shell>
     );
   }
@@ -161,23 +186,19 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
   if (!snap.partnerName) {
     return (
       <Shell>
-        <Streak snap={snap} accent={accent} big={layout !== 'small'} />
-        <FlexWidget style={{ width: 'match_parent' }}>
-          <PersonRow
-            name={snap.myName}
-            done={snap.myDone}
-            total={snap.myTotal}
-            color={snap.myColor}
-            rows={snap.habits}
-            who="mine"
-            compact={layout === 'small'}
-          />
-          <TextWidget
-            text={snap.code ? `Waiting for your partner · ${snap.code}` : 'Waiting for your partner'}
-            style={{ fontSize: 11, color: MUTED, marginTop: 8 }}
-            maxLines={1}
-          />
+        <Streak snap={snap} accent={accent} />
+        <Rule />
+        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent' }}>
+          <FlexWidget style={{ flex: 1 }}>
+            <Pips rows={snap.habits} who="mine" color={snap.myColor} />
+          </FlexWidget>
+          <TextWidget text={`${snap.myDone}/${snap.myTotal}`} style={{ fontSize: 11, color: MUTED }} />
         </FlexWidget>
+        <TextWidget
+          text={snap.code ? `Waiting for your partner · ${snap.code}` : 'Waiting for your partner'}
+          style={{ fontSize: 11, color: MUTED, marginTop: 8 }}
+          maxLines={1}
+        />
       </Shell>
     );
   }
@@ -185,9 +206,9 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
   if (stale) {
     return (
       <Shell>
-        <TextWidget text="TOGETHR" style={{ fontSize: 10, color: col(accent), letterSpacing: 3 }} />
-        <Streak snap={snap} accent={accent} big={layout !== 'small'} />
-        <TextWidget text="A new day. Open Togethr." style={{ fontSize: 13, color: TEXT }} maxLines={2} />
+        <Streak snap={snap} accent={accent} />
+        <Rule />
+        <TextWidget text="A new day. Open Togethr." style={{ fontSize: 12, color: TEXT }} maxLines={2} />
       </Shell>
     );
   }
@@ -197,118 +218,53 @@ export function TogethrWidget({ snap, size }: { snap: Snapshot | null; size?: Si
   if (layout === 'small') {
     return (
       <Shell>
-        <Streak snap={snap} accent={accent} big={false} />
-        <FlexWidget style={{ width: 'match_parent' }}>
-          <PersonRow
-            name={snap.myName}
-            done={snap.myDone}
-            total={snap.myTotal}
-            color={snap.myColor}
-            rows={snap.habits}
-            who="mine"
-            compact
-          />
-          <PersonRow
-            name={snap.partnerName ?? ''}
-            done={snap.partnerDone}
-            total={snap.partnerTotal}
-            color={snap.partnerColor}
-            rows={snap.habits}
-            who="theirs"
-            compact
-          />
+        <Streak snap={snap} accent={accent} />
+        <Rule />
+        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent', marginBottom: 6 }}>
+          <Dot on={snap.myDone >= snap.myTotal} color={snap.myColor} size={7} />
+          <FlexWidget style={{ flex: 1, marginLeft: 8 }}>
+            <Pips rows={snap.habits} who="mine" color={snap.myColor} max={5} />
+          </FlexWidget>
+        </FlexWidget>
+        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent' }}>
+          <Dot on={snap.partnerDone >= snap.partnerTotal} color={snap.partnerColor} size={7} />
+          <FlexWidget style={{ flex: 1, marginLeft: 8 }}>
+            <Pips rows={snap.habits} who="theirs" color={snap.partnerColor} max={5} />
+          </FlexWidget>
         </FlexWidget>
       </Shell>
     );
   }
 
-  if (layout === 'large') {
-    return (
-      <Shell>
-        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: 'match_parent' }}>
-          <Streak snap={snap} accent={accent} big />
-          <NudgeButton label={snap.partnerDone < snap.partnerTotal ? 'NUDGE' : 'PULSE'} />
-        </FlexWidget>
+  const rows = snap.habits.slice(0, capacity(size));
+  const hidden = snap.habits.length - rows.length;
+  const behind = snap.partnerDone < snap.partnerTotal;
 
-        <FlexWidget style={{ width: 'match_parent', flex: 1, justifyContent: 'flex-start', marginTop: 12 }}>
-          {snap.habits.slice(0, 6).map((h) => (
-            <FlexWidget
-              key={h.id}
-              style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent', marginBottom: 7 }}
-            >
-              <FlexWidget
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 5,
-                  marginRight: 8,
-                  backgroundColor: h.mineRequired && h.mine >= h.target ? col(snap.myColor) : EMPTY,
-                }}
-              />
-              <FlexWidget style={{ flex: 1 }}>
-                <TextWidget text={h.title} style={{ fontSize: 12, color: TEXT }} maxLines={1} />
-              </FlexWidget>
-              <TextWidget
-                text={h.kind === 'count' ? `${h.mine}/${h.target}` : ''}
-                style={{ fontSize: 10, color: MUTED, marginRight: 8 }}
-              />
-              <FlexWidget
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 5,
-                  backgroundColor: h.theirsRequired && h.theirs >= h.target ? col(snap.partnerColor) : EMPTY,
-                }}
-              />
-            </FlexWidget>
-          ))}
-        </FlexWidget>
-
-        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: 'match_parent' }}>
-          <TextWidget text={`${snap.myName}  ${snap.myDone}/${snap.myTotal}`} style={{ fontSize: 11, color: MUTED }} maxLines={1} />
-          <TextWidget text={status} style={{ fontSize: 11, color: col(accent) }} maxLines={1} />
-          <TextWidget
-            text={`${snap.partnerName}  ${snap.partnerDone}/${snap.partnerTotal}`}
-            style={{ fontSize: 11, color: MUTED }}
-            maxLines={1}
-          />
-        </FlexWidget>
-      </Shell>
-    );
-  }
-
-  // medium (4×2): the everyday one
   return (
     <Shell>
-      <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent' }}>
-        <FlexWidget style={{ flex: 1 }}>
-          <Streak snap={snap} accent={accent} big />
-        </FlexWidget>
-        <NudgeButton
-          label={snap.partnerDone < snap.partnerTotal ? `NUDGE ${(snap.partnerName ?? '').toUpperCase()}` : 'SEND A PULSE'}
-        />
+      <FlexWidget
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: 'match_parent' }}
+      >
+        <Streak snap={snap} accent={accent} />
+        <NudgeButton label={behind ? 'NUDGE' : 'PULSE'} />
       </FlexWidget>
 
-      <FlexWidget style={{ width: 'match_parent' }}>
-        <PersonRow
-          name={snap.myName}
-          done={snap.myDone}
-          total={snap.myTotal}
-          color={snap.myColor}
-          rows={snap.habits}
-          who="mine"
-        />
-        <PersonRow
-          name={snap.partnerName ?? ''}
-          done={snap.partnerDone}
-          total={snap.partnerTotal}
-          color={snap.partnerColor}
-          rows={snap.habits}
-          who="theirs"
+      <Rule />
+
+      {rows.map((h) => (
+        <HabitLine key={h.id} h={h} snap={snap} />
+      ))}
+
+      <FlexWidget
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: 'match_parent', marginTop: 2 }}
+      >
+        <TextWidget text={status} style={{ fontSize: 10, color: col(accent) }} maxLines={1} />
+        <TextWidget
+          text={hidden > 0 ? `+${hidden} more` : `${snap.myDone}/${snap.myTotal} · ${snap.partnerDone}/${snap.partnerTotal}`}
+          style={{ fontSize: 10, color: MUTED }}
+          maxLines={1}
         />
       </FlexWidget>
-
-      <TextWidget text={status} style={{ fontSize: 11, color: col(accent), marginTop: 8 }} maxLines={1} />
     </Shell>
   );
 }
