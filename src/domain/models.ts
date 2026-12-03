@@ -1,4 +1,3 @@
-export const MAX_HABITS = 6; // room for a real plan, still calm on screen
 export const SYNC_WINDOW_MIN = 15;
 export const MIN = 60_000;
 

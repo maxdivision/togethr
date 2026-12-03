@@ -14,7 +14,6 @@ import {
   appliesOn,
   memberUids,
   requiredUids,
-  MAX_HABITS,
   type Backend,
   type Habit,
   type HabitDraft,
@@ -74,7 +73,6 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
   const uids = memberUids(pair);
   /** Not editing: today's plan. Editing: everything, so a Mon–Fri habit can be fixed on a Sunday. */
   const rows = editing ? habits : d.due;
-  const canAdd = habits.length < MAX_HABITS;
 
   if (view.kind === 'editor') {
     return (
@@ -248,7 +246,9 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
                     myColor={myColor}
                     partnerColor={partnerColor}
                     partnerName={partnerName}
-                    last={i === rows.length - 1 && !canAdd && !editing}
+                    // "Add habit" now always follows the list, so no row is ever the last thing
+                    // on the card and every row keeps its divider.
+                    last={false}
                     editing={editing}
                     onStep={() => actions.step(h)}
                     onUndo={() => actions.undo(h)}
@@ -279,17 +279,13 @@ export function DashboardScreen({ pair, backend }: { pair: PairState; backend: B
             )}
 
             <View style={styles.footer}>
-              {canAdd ? (
-                <Pressable
-                  onPress={() => setView({ kind: 'editor', habit: null })}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                >
-                  <Micro color={colors.gold}>+ Add habit</Micro>
-                </Pressable>
-              ) : (
-                <Micro>{MAX_HABITS} of {MAX_HABITS} habits</Micro>
-              )}
+              <Pressable
+                onPress={() => setView({ kind: 'editor', habit: null })}
+                hitSlop={10}
+                accessibilityRole="button"
+              >
+                <Micro color={colors.gold}>+ Add habit</Micro>
+              </Pressable>
               {habits.length > 0 && (
                 <Pressable onPress={() => setEditing((e) => !e)} hitSlop={10} accessibilityRole="button">
                   <Micro>{editing ? 'Done' : 'Edit'}</Micro>
