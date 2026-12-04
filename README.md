@@ -1,5 +1,11 @@
 # Togethr (Expo, real two-phone version)
 
+> **This repository is the app.** `main` is what gets built and what the APK on your
+> phone comes from. The folders `Desktop\\Togethr` and `Desktop\\togethr-notifier` on
+> the laptop are not this: the first is an abandoned prototype, the second is the
+> Cloudflare worker that delivers notifications and is not needed to build or run
+> the app. Nothing outside this repository has to be opened to work on Togethr.
+
 No demo data. Two phones pair with a 6-digit code, set their own habits and plans, and sync through
 Firebase.
 

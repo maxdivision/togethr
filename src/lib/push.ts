@@ -43,8 +43,12 @@ export async function deviceToken(): Promise<string | null> {
 
   if (Platform.OS === 'ios') {
     try {
-      const messaging = require('@react-native-firebase/messaging').default as
-        typeof import('@react-native-firebase/messaging').default;
+      type Messaging = {
+        isDeviceRegisteredForRemoteMessages: boolean;
+        registerDeviceForRemoteMessages(): Promise<unknown>;
+        getToken(): Promise<string>;
+      };
+      const messaging = require('@react-native-firebase/messaging').default as () => Messaging;
       const m = messaging();
       // APNs has to have issued a token before FCM can exchange it for one of its own.
       if (!m.isDeviceRegisteredForRemoteMessages) {

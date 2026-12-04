@@ -25,7 +25,7 @@ function Root() {
   useEffect(() => {
     if (Platform.OS !== 'ios' || !backend || !paired) return;
     let alive = true;
-    const fire = (url: string | null) => {
+    const fire = (url: string | null | undefined) => {
       if (!alive || !url || !url.includes('nudge')) return;
       backend.sendPulse().catch(() => {});
     };
