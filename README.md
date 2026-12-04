@@ -121,3 +121,35 @@ npx eas build -p ios --profile preview
 Both the app and the widget target must carry the same App Group. That needs an Apple
 Developer account: the group is registered on the developer portal, and a widget cannot be
 seen on a simulator from Expo Go — only from a real build.
+
+## Push on iPhone
+
+An Android phone is issued an FCM token by the system. An iPhone is issued an APNs
+token, which FCM cannot address, so `src/lib/push.ts` hands that token to Firebase
+Messaging, which registers it with FCM and returns one that can be addressed. Both
+tokens land in the same `fcmTokens` map on the pair, so whatever sends — the Cloud
+Function or the Cloudflare worker — treats the two phones alike. A pair made of one
+Android and one iPhone needs nothing extra in the app.
+
+Three things have to exist outside the code before an iPhone receives anything:
+
+1. An iOS app registered in the Firebase project (bundle id `com.togethr.app`),
+   and its `GoogleService-Info.plist` downloaded into the repository root. It is
+   listed in `app.json` as `ios.googleServicesFile`. Keep it out of git if the
+   repository is public.
+2. An **APNs authentication key** (`.p8`) created in the Apple developer portal
+   and uploaded to Firebase under Project settings → Cloud Messaging → Apple app
+   configuration. Without it FCM accepts the token and delivers nothing.
+3. A real device. The iOS simulator is never issued an APNs token.
+
+`react-native-firebase` needs static frameworks on iOS, which `expo-build-properties`
+sets in `app.json`. After adding the plist:
+
+```bash
+npm install
+npx expo prebuild -p ios
+npx eas build -p ios --profile preview
+```
+
+Until all three are in place `deviceToken()` returns null on iOS and the app carries
+on: local reminders still work, partner notifications do not.

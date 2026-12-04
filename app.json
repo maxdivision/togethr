@@ -14,6 +14,12 @@
         "com.apple.security.application-groups": [
           "group.com.togethr.app"
         ]
+      },
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       }
     },
     "android": {
@@ -40,6 +46,7 @@
       }
     },
     "plugins": [
+      "@react-native-firebase/app",
       [
         "expo-notifications",
         {
@@ -65,7 +72,15 @@
           ]
         }
       ],
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ]
     ],
     "scheme": "togethr"
   }

@@ -3,3 +3,6 @@ node_modules/
 dist/
 android/
 ios/
+
+# iOS Firebase config: holds the project keys, downloaded per machine
+GoogleService-Info.plist

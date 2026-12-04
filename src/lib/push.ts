@@ -22,18 +22,43 @@ Notifications.setNotificationHandler({
 });
 
 /**
- * The phone's own FCM token. Notifications are sent by a Cloud Function inside the Firebase project,
- * which addresses this token directly, so nothing has to authenticate against FCM from here.
+ * The phone's own FCM token. Whatever sends the notifications — the Cloud Function or the worker —
+ * addresses this token directly, so nothing has to authenticate against FCM from here.
+ *
+ * The two platforms reach the same kind of token by different roads. On Android the system token is
+ * already an FCM one. An iPhone is issued an APNs token instead, which FCM cannot address, so
+ * Firebase Messaging registers that token with FCM and hands back one that it can. Both end up in
+ * the same list, and a pair made of one of each works without either side knowing the difference.
  */
 export async function deviceToken(): Promise<string | null> {
-  if (Platform.OS !== 'android') return null;
-  try {
-    const token = await Notifications.getDevicePushTokenAsync();
-    return typeof token.data === 'string' ? token.data : null;
-  } catch {
-    // Almost always a missing or mismatched google-services.json.
-    return null;
+  if (Platform.OS === 'android') {
+    try {
+      const token = await Notifications.getDevicePushTokenAsync();
+      return typeof token.data === 'string' ? token.data : null;
+    } catch {
+      // Almost always a missing or mismatched google-services.json.
+      return null;
+    }
   }
+
+  if (Platform.OS === 'ios') {
+    try {
+      const messaging = require('@react-native-firebase/messaging').default as
+        typeof import('@react-native-firebase/messaging').default;
+      const m = messaging();
+      // APNs has to have issued a token before FCM can exchange it for one of its own.
+      if (!m.isDeviceRegisteredForRemoteMessages) {
+        await m.registerDeviceForRemoteMessages();
+      }
+      const token = await m.getToken();
+      return typeof token === 'string' && token.length > 0 ? token : null;
+    } catch {
+      // Expo Go, a missing GoogleService-Info.plist, or no APNs key on the Firebase project.
+      return null;
+    }
+  }
+
+  return null;
 }
 
 export type PushState = {
@@ -91,7 +116,10 @@ export async function ensurePush(ask = true): Promise<PushState> {
       supported: true,
       permission: status === 'denied' ? 'denied' : 'undetermined',
       token: null,
-      error: 'Notifications are turned off for Togethr in Android settings.',
+      error:
+        Platform.OS === 'ios'
+          ? 'Notifications are turned off for Togethr in iPhone settings.'
+          : 'Notifications are turned off for Togethr in Android settings.',
     };
   }
 
