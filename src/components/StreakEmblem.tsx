@@ -139,12 +139,13 @@ export function StreakEmblem({ streak, dimmed, fraction }: Props) {
   }));
 
   // A card now arrives on every closed day, so the caption says what is left to do rather than
-  // counting down to one.
+  // counting down to one. Each line is kept short enough to hold one line in the italic face at
+  // 320 px, so the last word cannot drop away on a narrow phone.
   const caption = dimmed
-    ? 'A day was missed. Finish today and it starts again.'
+    ? 'A day was missed. Finish today to start again.'
     : fraction >= 1
-      ? 'Today is closed. Your card is waiting.'
-      : 'A card for you two when today closes';
+      ? 'Today is closed. Your card is ready.'
+      : 'Finish today to open your card.';
 
   return (
     <View style={styles.wrap}>
@@ -197,7 +198,7 @@ const styles = StyleSheet.create({
   label: { marginTop: 8, letterSpacing: 3.4 },
   caption: {
     marginTop: 6,
-    maxWidth: 270,
+    maxWidth: 300,
     textAlign: 'center',
     fontFamily: fonts.displayItalic,
     fontSize: 15,
