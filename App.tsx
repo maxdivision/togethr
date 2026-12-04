@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, Linking, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createBackend } from './src/backend';
@@ -18,6 +18,24 @@ function Root() {
   const [retry, setRetry] = useState(0);
   const session = useSession(backend, retry);
   const paired = session.kind === 'paired';
+
+  // An iOS widget cannot run code of its own, so its Nudge pill opens togethr://nudge and the app
+  // sends the pulse the moment it comes up. Android taps the button inside the widget instead and
+  // never reaches this.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !backend || !paired) return;
+    let alive = true;
+    const fire = (url: string | null) => {
+      if (!alive || !url || !url.includes('nudge')) return;
+      backend.sendPulse().catch(() => {});
+    };
+    Linking.getInitialURL().then(fire).catch(() => {});
+    const sub = Linking.addEventListener('url', (e) => fire(e.url));
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, [backend, paired]);
 
   // Ask for notification permission as soon as the app opens, not after pairing: reminders are
   // this app's own, they work with no partner at all, and Android shows the prompt only on request.

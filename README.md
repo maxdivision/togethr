@@ -94,3 +94,30 @@ daily loop; only deleting a habit and disconnecting a pair ask.
 Real Firebase sync between two devices, haptics, native blur, the Android widget's rendering, and
 whether partner pushes actually arrive (that depends on the FCM step above, which needs the Expo
 account).
+
+## The iOS widget
+
+`targets/widget/` is a WidgetKit extension, added to the build by `@bacons/apple-targets`.
+It draws the same card as the Android widget in `src/widget/TogethrWidget.tsx`: the palette,
+type sizes, weights, radii and gaps are copied across, and `snapshotStatus` is mirrored in
+Swift so both read the same line.
+
+How the data gets there: an iOS widget runs in its own process and cannot read AsyncStorage,
+so the app also writes the snapshot JSON into the App Group `group.com.togethr.app` through
+`modules/widget-bridge`, and asks WidgetKit to redraw. Android is untouched by this.
+
+The Nudge pill differs by necessity. Android taps a button inside the widget and the task
+handler sends the pulse. A WidgetKit view cannot run code, so on iOS the pill opens
+`togethr://nudge` and `App.tsx` sends the pulse as the app comes up.
+
+Building it:
+
+```bash
+npm install
+npx expo prebuild -p ios        # generates the target and the entitlements
+npx eas build -p ios --profile preview
+```
+
+Both the app and the widget target must carry the same App Group. That needs an Apple
+Developer account: the group is registered on the developer portal, and a widget cannot be
+seen on a simulator from Expo Go — only from a real build.

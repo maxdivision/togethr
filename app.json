@@ -9,7 +9,12 @@
     "backgroundColor": "#0E0E10",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.togethr.app"
+      "bundleIdentifier": "com.togethr.app",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.togethr.app"
+        ]
+      }
     },
     "android": {
       "package": "com.togethr.app",
@@ -59,7 +64,9 @@
             }
           ]
         }
-      ]
-    ]
+      ],
+      "@bacons/apple-targets"
+    ],
+    "scheme": "togethr"
   }
 }
