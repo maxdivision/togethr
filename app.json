@@ -46,6 +46,7 @@
       }
     },
     "plugins": [
+      "./plugins/withFirebaseManifestFix",
       "@react-native-firebase/app",
       [
         "expo-notifications",
